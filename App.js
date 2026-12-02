@@ -15,6 +15,7 @@ import {
   Share,
   Image,
   Vibration,
+  Linking,
   useWindowDimensions,
 } from 'react-native';
 import {
@@ -33,7 +34,23 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import MapView, { Marker, Circle } from 'react-native-maps';
+
+// =================================================================
+// WEEK 11 – ANGGOTA 3: Notification Handler (Module Level)
+// Harus diatur di luar komponen agar notifikasi foreground dapat
+// ditangani meskipun aplikasi sedang di latar depan.
+// =================================================================
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 // =================================================================
 // 1. DESIGN SYSTEM: COLOR PALETTE & TOKENS (STUDYMATE IDENTITY)
@@ -75,6 +92,351 @@ const STORAGE_KEYS = {
   SETTINGS: '@studymate_settings_v2',
   USER_PROFILE: '@studymate_profile_v2',
 };
+
+// =================================================================
+// WEEK 8 – ANGGOTA 1: User-Namespaced Storage Keys
+// Setiap pengguna memiliki namespace AsyncStorage tersendiri
+// berdasarkan user_id untuk memastikan data tidak tercampur
+// =================================================================
+const getUserStorageKeys = (userId) => ({
+  COURSES: `@studymate_u${userId}_courses_v3`,
+  MATERIALS: `@studymate_u${userId}_materials_v3`,
+  TASKS: `@studymate_u${userId}_tasks_v3`,
+  NOTIFICATIONS: `@studymate_u${userId}_notifications_v3`,
+  SETTINGS: `@studymate_u${userId}_settings_v3`,
+  USER_PROFILE: `@studymate_u${userId}_profile_v3`,
+  GEOFENCES: `@studymate_u${userId}_geofences_v1`, // WEEK 10 – Geofence per-user
+});
+
+// =================================================================
+// SPRINT 04 – ANGGOTA 1 (Backend Config)
+// API_URL: Ganti denga
+// n IP lokal laptop Anda agar Expo Go di HP
+//          dapat mengakses backend XAMPP di jaringan Wi-Fi yang sama.
+//          JANGAN gunakan 'localhost' atau '127.0.0.1' dari HP.
+//
+// Cara cek IP lokal: buka CMD → ketik: ipconfig
+// Contoh: 'http://192.168.1.10/studymate-api'
+// =================================================================
+const API_URL = 'http://10.25.43.7/studymate-api'; // ← GANTI IP INI
+
+// Secure key untuk menyimpan token di SecureStore
+const SECURE_KEYS = {
+  ACCESS_TOKEN: 'studymate_access_token',
+  USER_DATA: 'studymate_user_data',
+};
+
+// =================================================================
+// SPRINT 04 – ANGGOTA 2: Secure Token Storage Helpers
+// Menyimpan, mengambil, dan menghapus token menggunakan Expo SecureStore
+// (BUKAN AsyncStorage, karena token adalah data kriptografis sensitif)
+// =================================================================
+
+/**
+ * Simpan access token ke Expo SecureStore (encrypted on-device storage)
+ */
+const saveAccessToken = async (token) => {
+  try {
+    await SecureStore.setItemAsync(SECURE_KEYS.ACCESS_TOKEN, token);
+    return true;
+  } catch (e) {
+    console.error('[SecureStore] Gagal menyimpan token:', e.message);
+    return false;
+  }
+};
+
+/**
+ * Ambil access token dari SecureStore.
+ * Mengembalikan string token atau null jika tidak ada / error.
+ */
+const getAccessToken = async () => {
+  try {
+    return await SecureStore.getItemAsync(SECURE_KEYS.ACCESS_TOKEN);
+  } catch (e) {
+    console.error('[SecureStore] Gagal mengambil token:', e.message);
+    return null;
+  }
+};
+
+/**
+ * Hapus access token dari SecureStore (dipanggil saat logout).
+ */
+const deleteAccessToken = async () => {
+  try {
+    await SecureStore.deleteItemAsync(SECURE_KEYS.ACCESS_TOKEN);
+    return true;
+  } catch (e) {
+    console.error('[SecureStore] Gagal menghapus token:', e.message);
+    return false;
+  }
+};
+
+/**
+ * Simpan data user ke SecureStore (nama, email, id)
+ */
+const saveUserData = async (userData) => {
+  try {
+    await SecureStore.setItemAsync(SECURE_KEYS.USER_DATA, JSON.stringify(userData));
+    return true;
+  } catch (e) {
+    console.error('[SecureStore] Gagal menyimpan user data:', e.message);
+    return false;
+  }
+};
+
+/**
+ * Ambil data user dari SecureStore.
+ * Mengembalikan objek user atau null.
+ */
+const getUserData = async () => {
+  try {
+    const raw = await SecureStore.getItemAsync(SECURE_KEYS.USER_DATA);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    console.error('[SecureStore] Gagal mengambil user data:', e.message);
+    return null;
+  }
+};
+
+/**
+ * Hapus semua data user dari SecureStore (dipanggil saat logout).
+ */
+const deleteUserData = async () => {
+  try {
+    await SecureStore.deleteItemAsync(SECURE_KEYS.USER_DATA);
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
+
+// =================================================================
+// WEEK 7 – DEVICE SENSORS & SMART MATERIAL SCANNER HELPERS
+// Anggota 1: Camera & Permission Integration
+// Anggota 2: Persistent Local Storage for Scanned Material Photos
+// Anggota 3: Accelerometer Shake Detection & Haptic Feedback
+// =================================================================
+
+/**
+ * persistImageAsync:
+ * Anggota 2 – Menyimpan foto hasil scan kamera ke direktori dokumen lokal perangkat.
+ * File yang disimpan di documentDirectory bersifat permanen (tidak dibersihkan oleh OS)
+ * dan dapat diakses kapan saja secara offline meskipun aplikasi ditutup.
+ */
+const persistImageAsync = async (sourceUri) => {
+  if (!sourceUri) return null;
+  try {
+    const filename = `studymate_scan_${Date.now()}.jpg`;
+    const docDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
+    if (docDir) {
+      const destinationUri = `${docDir}${filename}`;
+      await FileSystem.copyAsync({
+        from: sourceUri,
+        to: destinationUri,
+      });
+      return destinationUri;
+    }
+    return sourceUri;
+  } catch (e) {
+    console.warn('[WEEK 7] Gagal menyalin foto ke documentDirectory, menggunakan URI fallback:', e.message);
+    return sourceUri;
+  }
+};
+
+/**
+ * triggerShakeFeedback:
+ * Anggota 3 – Memberikan feedback getaran singkat saat goyangan perangkat terdeteksi.
+ * Menggunakan expo-haptics dengan fallback React Native Vibration.
+ */
+const triggerShakeFeedback = async () => {
+  try {
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  } catch {
+    try {
+      Vibration.vibrate(150);
+    } catch { }
+  }
+};
+
+// =================================================================
+// WEEK 6 – ANGGOTA 1: REUSABLE API ERROR HANDLER & CLIENT
+// Menangani: HTTP 2xx, 4xx, 5xx, Network Error, Timeout, Invalid JSON
+// =================================================================
+
+/**
+ * getFriendlyErrorMessage:
+ * Memetakan kode status HTTP dan kondisi error ke pesan bahasa Indonesia yang ramah pengguna.
+ * Menghindari pesan teknis mentah atau stack trace yang membingungkan mahasiswa.
+ */
+const getFriendlyErrorMessage = (status, responseData, errorType) => {
+  // Jika backend mengembalikan pesan error kustom dalam JSON (misal { success: false, message: "..." })
+  if (responseData && responseData.message) {
+    return responseData.message;
+  }
+  if (errorType === 'TIMEOUT') {
+    return 'Server membutuhkan waktu terlalu lama untuk merespons (Request Timeout). Silakan coba beberapa saat lagi.';
+  }
+  if (errorType === 'NETWORK' || errorType === 'OFFLINE') {
+    return 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda dan pastikan server XAMPP sedang aktif.';
+  }
+  if (errorType === 'PARSE_ERROR') {
+    return 'Respons server tidak sesuai format yang diharapkan (Invalid JSON format).';
+  }
+
+  switch (status) {
+    case 400:
+      return 'Permintaan tidak valid (Bad Request). Silakan periksa kembali data Anda.';
+    case 401:
+      return 'Sesi login telah berakhir atau tidak sah. Silakan login kembali.';
+    case 403:
+      return 'Akses ditolak. Anda tidak memiliki izin untuk melihat atau mengubah data ini.';
+    case 404:
+      return 'Layanan atau data yang diminta tidak ditemukan di server (404 Not Found).';
+    case 408:
+      return 'Waktu permintaan habis (Request Timeout).';
+    case 409:
+      return 'Terjadi konflik data (misalnya email sudah terdaftar dalam sistem).';
+    case 422:
+      return 'Validasi input gagal. Pastikan seluruh kolom terisi dengan format yang benar.';
+    case 500:
+      return 'Terjadi masalah pada server backend. Silakan coba beberapa saat lagi (500 Internal Error).';
+    case 502:
+      return 'Gateway server mengalami gangguan (502 Bad Gateway). Periksa web server Apache.';
+    case 503:
+      return 'Layanan server sedang tidak tersedia atau dalam pemeliharaan (503 Service Unavailable).';
+    case 504:
+      return 'Gateway server kehabisan waktu respons (504 Gateway Timeout).';
+    default:
+      return `Terjadi kesalahan saat berkomunikasi dengan server (Status: ${status || 'Unknown'}).`;
+  }
+};
+
+/**
+ * requestApi:
+ * Fungsi reusable utama untuk menangani semua request API di StudyMate.
+ * - Otomatis menambahkan header Content-Type & Accept
+ * - Otomatis menyertakan Bearer Token jika requiresAuth=true
+ * - Membatasi request dengan AbortController timeout (default: 10000ms)
+ * - Melakukan parsing JSON yang aman dengan proteksi terhadap HTML output
+ * - Mengembalikan objek terstruktur: { ok, status, data, error, isTimeout, isOffline }
+ */
+const requestApi = async (endpoint, options = {}) => {
+  const {
+    method = 'GET',
+    body = null,
+    requiresAuth = true,
+    timeoutMs = 10000,
+    headers: customHeaders = {},
+  } = options;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const url = endpoint.startsWith('http') ? endpoint : `${API_URL}${endpoint}`;
+  console.log(`[API REQUEST] ➜ ${method} ${url}`);
+
+  try {
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      ...customHeaders,
+    };
+
+    if (requiresAuth) {
+      const token = await getAccessToken();
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+    }
+
+    const fetchConfig = {
+      method,
+      headers,
+      signal: controller.signal,
+    };
+
+    if (body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+      fetchConfig.body = typeof body === 'string' ? body : JSON.stringify(body);
+    }
+
+    const response = await fetch(url, fetchConfig);
+    const rawText = await response.text();
+    console.log(`[API RESPONSE] ◀ HTTP ${response.status} | Body length: ${rawText.length}`);
+
+    let data = null;
+    let parseFailed = false;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      parseFailed = true;
+      console.warn('[API] Non-JSON response received:', rawText.substring(0, 200));
+    }
+
+    if (parseFailed) {
+      return {
+        ok: false,
+        status: response.status,
+        data: null,
+        error: getFriendlyErrorMessage(response.status, null, 'PARSE_ERROR'),
+        isTimeout: false,
+        isOffline: false,
+        rawText: rawText.substring(0, 300),
+      };
+    }
+
+    if (!response.ok) {
+      const friendlyError = getFriendlyErrorMessage(response.status, data);
+      return {
+        ok: false,
+        status: response.status,
+        data,
+        error: friendlyError,
+        isTimeout: false,
+        isOffline: false,
+      };
+    }
+
+    return {
+      ok: true,
+      status: response.status,
+      data,
+      error: null,
+      isTimeout: false,
+      isOffline: false,
+    };
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      console.warn(`[API TIMEOUT] Request ke ${url} melebihi batas ${timeoutMs}ms`);
+      return {
+        ok: false,
+        status: 408,
+        data: null,
+        error: getFriendlyErrorMessage(408, null, 'TIMEOUT'),
+        isTimeout: true,
+        isOffline: false,
+      };
+    }
+
+    console.warn(`[API NETWORK ERROR] Gagal menghubungi ${url}:`, err.message);
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      error: getFriendlyErrorMessage(0, null, 'NETWORK'),
+      isTimeout: false,
+      isOffline: true,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * Backward compatibility helpers yang membungkus requestApi
+ */
+const apiPost = (endpoint, body) => requestApi(endpoint, { method: 'POST', body, requiresAuth: false });
+const apiPostAuth = (endpoint, body = {}) => requestApi(endpoint, { method: 'POST', body, requiresAuth: true });
+const apiGetAuth = (endpoint) => requestApi(endpoint, { method: 'GET', requiresAuth: true });
 
 // =================================================================
 // 2. INITIAL SEED DATA (MAHASISWA REALISTIS)
@@ -412,7 +774,7 @@ const StatCard = ({ title, value, subtitle, icon, iconColor, bgColor, cardWidth 
   </View>
 );
 
-// Material Card Component (Anggota 2)
+// Material Card Component (Anggota 2 & Week 7 Upgrade)
 const MaterialCard = ({
   material,
   onPress,
@@ -420,9 +782,12 @@ const MaterialCard = ({
   onOpenAi,
   onOpenNotes,
   onDelete,
+  onPreviewImage,
 }) => {
   const getFileBadge = (type) => {
     switch (type) {
+      case 'SCAN':
+        return { color: '#7C3AED', bg: '#EDE9FE', icon: 'camera' };
       case 'PDF':
         return { color: COLORS.rose, bg: COLORS.roseLight, icon: 'document-text' };
       case 'PPT':
@@ -441,7 +806,7 @@ const MaterialCard = ({
       <View style={styles.materialCardTop}>
         <View style={styles.materialMetaRow}>
           <Badge
-            label={material.fileType}
+            label={material.fileType === 'SCAN' ? 'SCAN HP' : material.fileType}
             color={badgeInfo.color}
             bg={badgeInfo.bg}
             icon={badgeInfo.icon}
@@ -484,8 +849,45 @@ const MaterialCard = ({
         </Text>
       </TouchableOpacity>
 
+      {/* WEEK 7 – Smart Material Scanner: Thumbnail Preview for Scanned Photos */}
+      {material.imageUri && (
+        <TouchableOpacity
+          style={styles.materialPhotoThumbBox}
+          onPress={() => (onPreviewImage ? onPreviewImage(material) : onPress(material))}
+          activeOpacity={0.85}
+        >
+          <Image
+            source={{ uri: material.imageUri }}
+            style={styles.materialPhotoThumbImage}
+            resizeMode="cover"
+          />
+          <View style={styles.materialPhotoThumbOverlay}>
+            <View style={styles.materialPhotoThumbBadge}>
+              <Ionicons name="camera" size={12} color="#FFFFFF" />
+              <Text style={styles.materialPhotoThumbBadgeText}>Hasil Scan Kamera</Text>
+            </View>
+            <View style={styles.materialPhotoExpandBtn}>
+              <Ionicons name="expand-outline" size={14} color="#FFFFFF" />
+              <Text style={styles.materialPhotoExpandText}>Buka Foto</Text>
+            </View>
+          </View>
+        </TouchableOpacity>
+      )}
+
       {/* Action Footer */}
       <View style={styles.materialCardFooter}>
+        {/* WEEK 7: Buka Foto Button jika ada foto scan */}
+        {material.imageUri && (
+          <TouchableOpacity
+            style={styles.actionPillScan}
+            onPress={() => onPreviewImage && onPreviewImage(material)}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="image-outline" size={13} color="#7C3AED" />
+            <Text style={styles.actionPillScanText}>Lihat Foto</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity
           style={styles.actionPillAi}
           onPress={() => onOpenAi(material)}
@@ -653,7 +1055,88 @@ const TaskItem = ({ task, onToggle, onDelete }) => (
   </View>
 );
 
-// Empty State View
+// =================================================================
+// WEEK 6 – ANGGOTA 2: UI STATE COMPONENTS (Loading, Success, Error, Empty, Offline)
+// =================================================================
+
+/**
+ * OfflineBanner:
+ * Indikator di bagian atas layar ketika perangkat tidak terhubung ke jaringan
+ * atau server XAMPP tidak dapat dijangkau. Menyediakan tombol "Coba Lagi".
+ */
+const OfflineBanner = ({ isOffline, onRetry, isRetrying }) => {
+  if (!isOffline) return null;
+  return (
+    <View style={styles.offlineBannerContainer}>
+      <Ionicons name="cloud-offline-outline" size={20} color="#D97706" />
+      <View style={{ flex: 1, marginHorizontal: 10 }}>
+        <Text style={styles.offlineBannerTitle}>Mode Offline Aktif</Text>
+        <Text style={styles.offlineBannerSubtitle}>
+          Koneksi server terputus. Menampilkan data dari penyimpanan lokal perangkat.
+        </Text>
+      </View>
+      {onRetry && (
+        <TouchableOpacity
+          style={styles.offlineRetryButton}
+          onPress={onRetry}
+          disabled={isRetrying}
+          activeOpacity={0.7}
+        >
+          {isRetrying ? (
+            <ActivityIndicator size="small" color="#D97706" />
+          ) : (
+            <Text style={styles.offlineRetryText}>Cek Ulang</Text>
+          )}
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+};
+
+/**
+ * ApiErrorCard:
+ * Kondisi UI Error ketika request gagal, menampilkan pesan ramah pengguna
+ * dan tombol "Coba Lagi" (Retry) untuk mengulang pengambilan data.
+ */
+const ApiErrorCard = ({ title = 'Gagal Memuat Data', message, onRetry, isRetrying }) => (
+  <View style={styles.apiErrorCardContainer}>
+    <View style={styles.apiErrorIconCircle}>
+      <Ionicons name="alert-circle-outline" size={32} color={COLORS.rose} />
+    </View>
+    <Text style={styles.apiErrorTitle}>{title}</Text>
+    <Text style={styles.apiErrorMessage}>{message}</Text>
+    {onRetry && (
+      <TouchableOpacity
+        style={styles.apiErrorRetryButton}
+        onPress={onRetry}
+        disabled={isRetrying}
+        activeOpacity={0.8}
+      >
+        {isRetrying ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <>
+            <Ionicons name="refresh-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+            <Text style={styles.apiErrorRetryText}>Coba Lagi</Text>
+          </>
+        )}
+      </TouchableOpacity>
+    )}
+  </View>
+);
+
+/**
+ * InlineLoadingIndicator:
+ * Kondisi UI Loading saat aplikasi sedang memproses atau mengambil data.
+ */
+const InlineLoadingIndicator = ({ message = 'Memuat data perkuliahan...' }) => (
+  <View style={styles.inlineLoadingContainer}>
+    <ActivityIndicator size="small" color={COLORS.primary} />
+    <Text style={styles.inlineLoadingText}>{message}</Text>
+  </View>
+);
+
+// Empty State View (Kondisi UI Empty: data kosong tetapi request berhasil)
 const EmptyState = ({ title, subtitle, icon, actionText, onAction }) => (
   <View style={styles.emptyContainer}>
     <View style={styles.emptyIconCircle}>
@@ -668,6 +1151,508 @@ const EmptyState = ({ title, subtitle, icon, actionText, onAction }) => (
     )}
   </View>
 );
+
+// =================================================================
+// WEEK 10 – LocationScreen: Komponen React proper (bukan render func)
+// Menerima semua state & handler dari StudyMateApp sebagai props.
+// useRef dan useEffect dipanggil di dalam komponen ini (Rules of Hooks OK).
+// =================================================================
+function LocationScreen({
+  scrollContentPaddingBottom,
+  unreadNotifCount,
+  onOpenNotif,
+  locationPermStatus,
+  currentLocation,
+  isLocationLoading,
+  locationError,
+  reverseAddress,
+  isGeocodingLoading,
+  geofences,
+  geofenceStatuses,
+  isAddGeofenceVisible,
+  newGeofenceName,
+  newGeofenceRadius,
+  onSetNewGeofenceName,
+  onSetNewGeofenceRadius,
+  onSetIsAddGeofenceVisible,
+  onRequestPermission,
+  onGetCurrentLocation,
+  onAddGeofence,
+  onDeleteGeofence,
+  calculateDistance,
+  apiUserId,
+  onLoadGeofences,
+  onStartLocationWatch,
+  onStopLocationWatch,
+}) {
+  // ── useRef untuk MapView (sah di dalam komponen React) ────────
+  const mapRef = useRef(null);
+
+  // ── useEffect: inisialisasi saat komponen mount ───────────────
+  // Dijalankan ketika tab Lokasi dibuka (mount) dan dibersihkan saat unmount.
+  // BATTERY OPTIMIZATION: watch position hanya aktif di tab ini.
+  useEffect(() => {
+    let mounted = true;
+    const init = async () => {
+      if (!mounted) return;
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (!mounted) return;
+        // Update permission status di parent via handler
+        if (status === 'granted' && !currentLocation) {
+          await onGetCurrentLocation();
+        } else if (status !== 'granted') {
+          // Trigger cek permission agar UI permission screen terupdate
+          await onRequestPermission().catch(() => { });
+        }
+      } catch (_) { }
+      if (apiUserId && mounted) {
+        await onLoadGeofences(apiUserId);
+      }
+      if (mounted) await onStartLocationWatch();
+    };
+    init();
+    return () => {
+      mounted = false;
+      onStopLocationWatch();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const hasLocation = currentLocation !== null;
+
+  // ── Permission belum diberikan ────────────────────────────────
+  if (locationPermStatus !== 'granted') {
+    return (
+      <ScrollView
+        style={styles.screenContainer}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollContentPaddingBottom }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <AppHeader
+          title="Lokasi Belajar"
+          subtitle="GPS, Peta & Area Studi"
+          unreadCount={unreadNotifCount}
+          onOpenNotif={onOpenNotif}
+        />
+
+        <View style={styles.locPermCard}>
+          <View style={styles.locPermIconCircle}>
+            <Ionicons name="location" size={36} color={COLORS.primary} />
+          </View>
+          <Text style={styles.locPermTitle}>Izin Lokasi Diperlukan</Text>
+          <Text style={styles.locPermDesc}>
+            StudyMate membutuhkan akses lokasi untuk menampilkan posisi kamu pada peta,
+            mengetahui alamat sekitar, dan mendeteksi area kampus atau lokasi belajar yang ditentukan.
+          </Text>
+          <Text style={styles.locPermInfo}>
+            Izin ini hanya digunakan selama aplikasi aktif (foreground). Lokasi tidak dipantau di latar belakang.
+          </Text>
+
+          {locationPermStatus === 'denied' && (
+            <View style={styles.locPermDeniedBox}>
+              <Ionicons name="warning-outline" size={16} color={COLORS.amber} />
+              <Text style={styles.locPermDeniedText}>
+                Izin ditolak. Buka Pengaturan HP → Aplikasi → StudyMate → Izin → Lokasi.
+              </Text>
+            </View>
+          )}
+
+          {locationError ? (
+            <View style={[styles.locPermDeniedBox, { borderColor: COLORS.rose, backgroundColor: COLORS.roseLight }]}>
+              <Ionicons name="alert-circle-outline" size={16} color={COLORS.rose} />
+              <Text style={[styles.locPermDeniedText, { color: COLORS.rose }]}>{locationError}</Text>
+            </View>
+          ) : null}
+
+          <TouchableOpacity
+            style={styles.locPermGrantBtn}
+            onPress={onRequestPermission}
+            activeOpacity={0.8}
+            disabled={isLocationLoading}
+          >
+            {isLocationLoading
+              ? <ActivityIndicator size="small" color="#FFFFFF" />
+              : <Ionicons name="shield-checkmark" size={18} color="#FFFFFF" />
+            }
+            <Text style={styles.locPermGrantBtnText}>
+              {isLocationLoading ? 'Memproses...' : 'Izinkan Akses Lokasi'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // ── Permission diberikan – tampilkan fitur penuh ──────────────
+  return (
+    <ScrollView
+      style={styles.screenContainer}
+      contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollContentPaddingBottom }]}
+      showsVerticalScrollIndicator={false}
+      nestedScrollEnabled
+    >
+      <AppHeader
+        title="Lokasi Belajar"
+        subtitle="GPS, Peta & Area Studi"
+        unreadCount={unreadNotifCount}
+        onOpenNotif={onOpenNotif}
+      />
+
+      {/* ── TASK 01: GPS LOCATION ─────────────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.primaryLight }]}>
+            <Ionicons name="navigate" size={18} color={COLORS.primary} />
+          </View>
+          <Text style={styles.locSectionTitle}>Lokasi Saat Ini</Text>
+          <View style={[styles.locStatusPill, { backgroundColor: COLORS.emeraldLight }]}>
+            <Ionicons name="checkmark-circle" size={12} color={COLORS.emerald} />
+            <Text style={[styles.locStatusPillText, { color: COLORS.emerald }]}>GPS Aktif</Text>
+          </View>
+        </View>
+
+        {isLocationLoading ? (
+          <View style={styles.locLoadingRow}>
+            <ActivityIndicator size="small" color={COLORS.primary} />
+            <Text style={styles.locLoadingText}>Mengambil lokasi GPS...</Text>
+          </View>
+        ) : null}
+
+        {locationError && !isLocationLoading ? (
+          <View style={styles.locErrorBox}>
+            <Ionicons name="alert-circle-outline" size={16} color={COLORS.rose} />
+            <Text style={styles.locErrorText}>{locationError}</Text>
+          </View>
+        ) : null}
+
+        {!hasLocation && !isLocationLoading && !locationError ? (
+          <View style={styles.locEmptyState}>
+            <Ionicons name="location-outline" size={32} color={COLORS.textMuted} />
+            <Text style={styles.locEmptyText}>Lokasi belum diambil. Tekan "Perbarui Lokasi" untuk mulai.</Text>
+          </View>
+        ) : null}
+
+        {hasLocation ? (
+          <View style={styles.locCoordGrid}>
+            <View style={styles.locCoordItem}>
+              <Text style={styles.locCoordLabel}>Latitude</Text>
+              <Text style={styles.locCoordValue}>{currentLocation.latitude.toFixed(6)}°</Text>
+            </View>
+            <View style={styles.locCoordDivider} />
+            <View style={styles.locCoordItem}>
+              <Text style={styles.locCoordLabel}>Longitude</Text>
+              <Text style={styles.locCoordValue}>{currentLocation.longitude.toFixed(6)}°</Text>
+            </View>
+            <View style={styles.locCoordDivider} />
+            <View style={styles.locCoordItem}>
+              <Text style={styles.locCoordLabel}>Accuracy</Text>
+              <Text style={styles.locCoordValue}>
+                {currentLocation.accuracy ? `±${Math.round(currentLocation.accuracy)} m` : 'N/A'}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        <TouchableOpacity
+          style={styles.locRefreshBtn}
+          onPress={onGetCurrentLocation}
+          activeOpacity={0.8}
+          disabled={isLocationLoading}
+        >
+          <Ionicons name="refresh" size={16} color="#FFFFFF" />
+          <Text style={styles.locRefreshBtnText}>Perbarui Lokasi</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* ── TASK 02: MAP ──────────────────────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.secondaryLight }]}>
+            <Ionicons name="map" size={18} color={COLORS.secondary} />
+          </View>
+          <Text style={styles.locSectionTitle}>Peta Lokasi</Text>
+        </View>
+
+        {!hasLocation ? (
+          <View style={styles.locMapPlaceholder}>
+            <Ionicons name="map-outline" size={40} color={COLORS.textMuted} />
+            <Text style={styles.locMapPlaceholderText}>Ambil lokasi GPS terlebih dahulu untuk menampilkan peta.</Text>
+          </View>
+        ) : (
+          <View>
+            <View style={styles.locMapContainer}>
+              <MapView
+                ref={mapRef}
+                style={styles.locMap}
+                initialRegion={{
+                  latitude: currentLocation.latitude,
+                  longitude: currentLocation.longitude,
+                  latitudeDelta: 0.005,
+                  longitudeDelta: 0.005,
+                }}
+                region={{
+                  latitude: currentLocation.latitude,
+                  longitude: currentLocation.longitude,
+                  latitudeDelta: 0.005,
+                  longitudeDelta: 0.005,
+                }}
+                showsUserLocation={false}
+                showsMyLocationButton={false}
+                showsCompass
+                loadingEnabled
+              >
+                <Marker
+                  coordinate={{ latitude: currentLocation.latitude, longitude: currentLocation.longitude }}
+                  title="Posisi Kamu"
+                  description={`${currentLocation.latitude.toFixed(5)}, ${currentLocation.longitude.toFixed(5)}`}
+                  pinColor={COLORS.primary}
+                />
+
+                {currentLocation.accuracy ? (
+                  <Circle
+                    center={{ latitude: currentLocation.latitude, longitude: currentLocation.longitude }}
+                    radius={currentLocation.accuracy}
+                    strokeColor="rgba(79,70,229,0.4)"
+                    fillColor="rgba(79,70,229,0.08)"
+                  />
+                ) : null}
+
+                {geofences.map((fence) => (
+                  <React.Fragment key={fence.id}>
+                    <Marker
+                      coordinate={{ latitude: fence.latitude, longitude: fence.longitude }}
+                      title={fence.name}
+                      description={`Radius: ${fence.radius} m`}
+                      pinColor={geofenceStatuses[fence.id] === 'inside' ? '#10B981' : '#F59E0B'}
+                    />
+                    <Circle
+                      center={{ latitude: fence.latitude, longitude: fence.longitude }}
+                      radius={fence.radius}
+                      strokeColor={geofenceStatuses[fence.id] === 'inside' ? 'rgba(16,185,129,0.6)' : 'rgba(245,158,11,0.6)'}
+                      fillColor={geofenceStatuses[fence.id] === 'inside' ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.08)'}
+                    />
+                  </React.Fragment>
+                ))}
+              </MapView>
+            </View>
+
+            <TouchableOpacity
+              style={styles.locCenterMapBtn}
+              onPress={() => {
+                if (mapRef.current && currentLocation) {
+                  mapRef.current.animateToRegion({
+                    latitude: currentLocation.latitude,
+                    longitude: currentLocation.longitude,
+                    latitudeDelta: 0.005,
+                    longitudeDelta: 0.005,
+                  }, 500);
+                }
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="locate" size={16} color={COLORS.primary} />
+              <Text style={styles.locCenterMapBtnText}>Pusatkan ke Lokasi Saya</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* ── TASK 03A: REVERSE GEOCODING ───────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.accentLight }]}>
+            <Ionicons name="pin" size={18} color={COLORS.accent} />
+          </View>
+          <Text style={styles.locSectionTitle}>Alamat Saat Ini</Text>
+          {isGeocodingLoading ? (
+            <ActivityIndicator size="small" color={COLORS.accent} style={{ marginLeft: 8 }} />
+          ) : null}
+        </View>
+
+        {!hasLocation && !isGeocodingLoading ? (
+          <Text style={styles.locEmptyInlineText}>Ambil lokasi GPS untuk melihat alamat.</Text>
+        ) : null}
+
+        {hasLocation && !reverseAddress && !isGeocodingLoading ? (
+          <View style={styles.locErrorBox}>
+            <Ionicons name="wifi-outline" size={15} color={COLORS.textMuted} />
+            <Text style={[styles.locErrorText, { color: COLORS.textSecondary }]}>
+              Alamat tidak dapat ditemukan. Pastikan koneksi internet aktif.
+            </Text>
+          </View>
+        ) : null}
+
+        {reverseAddress ? (
+          <View style={styles.locAddressBox}>
+            {reverseAddress.name && reverseAddress.name !== reverseAddress.street ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="business-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.name}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.street ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="trail-sign-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.street}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.district ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="grid-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.district}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.city ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="storefront-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.city}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.region ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="map-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.region}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.postalCode ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="mail-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>Kode Pos: {reverseAddress.postalCode}</Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      {/* ── TASK 03B: GEOFENCING ──────────────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.amberLight }]}>
+            <Ionicons name="radio-button-on" size={18} color={COLORS.amber} />
+          </View>
+          <Text style={styles.locSectionTitle}>Area Studi (Geofencing)</Text>
+        </View>
+
+        <Text style={styles.locGeofenceDesc}>
+          Tambahkan area kampus atau lokasi belajar. Aplikasi akan mendeteksi ketika kamu memasuki atau meninggalkan area tersebut.
+        </Text>
+
+        {geofences.length === 0 ? (
+          <View style={styles.locEmptyState}>
+            <Ionicons name="radio-button-off-outline" size={28} color={COLORS.textMuted} />
+            <Text style={styles.locEmptyText}>Belum ada area yang ditambahkan.</Text>
+          </View>
+        ) : (
+          geofences.map((fence) => {
+            const status = geofenceStatuses[fence.id];
+            const isInside = status === 'inside';
+            const distText = currentLocation
+              ? `${Math.round(calculateDistance(currentLocation.latitude, currentLocation.longitude, fence.latitude, fence.longitude))} m dari titik pusat`
+              : 'Ambil lokasi untuk melihat jarak';
+            return (
+              <View key={fence.id} style={[styles.locGeofenceItem, isInside && styles.locGeofenceItemActive]}>
+                <View style={styles.locGeofenceItemLeft}>
+                  <View style={[styles.locGeofenceStatusDot, { backgroundColor: isInside ? COLORS.emerald : COLORS.textMuted }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.locGeofenceName}>{fence.name}</Text>
+                    <Text style={styles.locGeofenceInfo}>Radius: {fence.radius} m · {distText}</Text>
+                    <View style={[styles.locGeofenceStatusPill, { backgroundColor: isInside ? COLORS.emeraldLight : COLORS.inputBackground }]}>
+                      <Text style={[styles.locGeofenceStatusText, { color: isInside ? COLORS.emerald : COLORS.textMuted }]}>
+                        {status === 'inside' ? '✓ Di Dalam Area' : status === 'outside' ? '✗ Di Luar Area' : '— Belum Diperiksa'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={() =>
+                    Alert.alert('Hapus Area', `Hapus area "${fence.name}"?`, [
+                      { text: 'Batal', style: 'cancel' },
+                      { text: 'Hapus', style: 'destructive', onPress: () => onDeleteGeofence(fence.id) },
+                    ])
+                  }
+                  style={styles.locGeofenceDeleteBtn}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="trash-outline" size={18} color={COLORS.rose} />
+                </TouchableOpacity>
+              </View>
+            );
+          })
+        )}
+
+        {isAddGeofenceVisible ? (
+          <View style={styles.locAddGeofenceForm}>
+            <Text style={styles.locAddGeofenceFormTitle}>Area Baru</Text>
+            <TextInput
+              style={styles.locGeofenceInput}
+              placeholder="Nama area (cth: Kampus, Perpustakaan)"
+              placeholderTextColor={COLORS.textMuted}
+              value={newGeofenceName}
+              onChangeText={onSetNewGeofenceName}
+              maxLength={50}
+            />
+            <TextInput
+              style={styles.locGeofenceInput}
+              placeholder="Radius (meter, cth: 200)"
+              placeholderTextColor={COLORS.textMuted}
+              value={newGeofenceRadius}
+              onChangeText={onSetNewGeofenceRadius}
+              keyboardType="numeric"
+              maxLength={6}
+            />
+            {!hasLocation ? (
+              <View style={styles.locErrorBox}>
+                <Ionicons name="warning-outline" size={14} color={COLORS.amber} />
+                <Text style={[styles.locErrorText, { color: COLORS.amber }]}>
+                  Ambil lokasi GPS terlebih dahulu. Titik pusat area ditentukan dari posisi kamu saat ini.
+                </Text>
+              </View>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TouchableOpacity style={[styles.locGeofenceSaveBtn, { flex: 1 }]} onPress={onAddGeofence} activeOpacity={0.8}>
+                <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                <Text style={styles.locGeofenceSaveBtnText}>Simpan Area</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.locGeofenceCancelBtn, { flex: 1 }]}
+                onPress={() => { onSetIsAddGeofenceVisible(false); onSetNewGeofenceName(''); onSetNewGeofenceRadius('200'); }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.locGeofenceCancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.locAddGeofenceBtn}
+            onPress={() => onSetIsAddGeofenceVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="add-circle-outline" size={18} color={COLORS.primary} />
+            <Text style={styles.locAddGeofenceBtnText}>Tambah Area Baru (Gunakan Lokasi Saat Ini)</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* ── BATTERY OPTIMIZATION INFO ─────────────────── */}
+      <View style={[styles.locSectionCard, { backgroundColor: COLORS.primaryLight, borderColor: '#C7D2FE' }]}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: '#E0E7FF' }]}>
+            <Ionicons name="battery-charging" size={18} color={COLORS.primary} />
+          </View>
+          <Text style={[styles.locSectionTitle, { color: COLORS.primaryDark }]}>Optimasi Baterai</Text>
+        </View>
+        <Text style={styles.locBatteryInfo}>
+          {'• '}<Text style={{ fontWeight: '700' }}>Akurasi Balanced</Text>{' — tidak menguras GPS secara berlebihan.\n'}
+          {'• '}<Text style={{ fontWeight: '700' }}>Update minimal 15 detik atau 20 meter</Text>{' perpindahan.\n'}
+          {'• '}<Text style={{ fontWeight: '700' }}>Foreground only</Text>{' — tracking berhenti ketika tab berpindah.\n'}
+          {'• '}<Text style={{ fontWeight: '700' }}>Subscription dibersihkan otomatis</Text>{' saat meninggalkan halaman ini.'}
+        </Text>
+      </View>
+    </ScrollView>
+  );
+}
 
 // =================================================================
 // 4. MAIN INNER APP COMPONENT (INTEGRASI 3 ANGGOTA)
@@ -694,6 +1679,60 @@ function StudyMateApp() {
 
   // Navigation Tabs: 'Home' | 'Courses' | 'Materials' | 'Tasks' | 'Schedule'
   const [currentTab, setCurrentTab] = useState('Home');
+
+  // =================================================================
+  // SPRINT 04 – ANGGOTA 2: Authentication State
+  // authScreen: 'login' | 'register'
+  // isAuthenticated: apakah user sudah login via REST API
+  // apiUser: data user dari backend (id, name, email)
+  // =================================================================
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authScreen, setAuthScreen] = useState('login');
+  const [apiUser, setApiUser] = useState(null);
+
+  // =================================================================
+  // WEEK 8 – ANGGOTA 3: Profile Management States
+  // Edit profil, foto avatar, dan penyimpanan per-pengguna
+  // =================================================================
+  const [isEditProfileVisible, setIsEditProfileVisible] = useState(false);
+  const [editProfilePhotoUri, setEditProfilePhotoUri] = useState(null);
+  const [editProfilePhotoPreview, setEditProfilePhotoPreview] = useState(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileAvatarUri, setProfileAvatarUri] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  // Auth form fields
+  const [authName, setAuthName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+
+  // Sprint 04 – Anggota 3: Protected API test state
+  const [apiTestResult, setApiTestResult] = useState(null);
+  const [isApiTesting, setIsApiTesting] = useState(false);
+
+  // =================================================================
+  // WEEK 6 – ANGGOTA 3: Offline Handling & Network Status State
+  // =================================================================
+  const [isOffline, setIsOffline] = useState(false);
+  const [isCheckingConnection, setIsCheckingConnection] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState(null);
+
+  // =================================================================
+  // WEEK 6 – ANGGOTA 2: Feature-Level UI States (Loading, Error, Retry)
+  // =================================================================
+  const [coursesLoading, setCoursesLoading] = useState(false);
+  const [coursesError, setCoursesError] = useState(null);
+
+  const [materialsLoading, setMaterialsLoading] = useState(false);
+  const [materialsError, setMaterialsError] = useState(null);
+
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const [tasksError, setTasksError] = useState(null);
+  const [isSavingTask, setIsSavingTask] = useState(false);
 
   // Core Data States
   const [courses, setCourses] = useState([]);
@@ -774,6 +1813,19 @@ function StudyMateApp() {
   const [newGeofenceName, setNewGeofenceName] = useState('');
   const [newGeofenceRadius, setNewGeofenceRadius] = useState('200');
   const locationSubRef = useRef(null); // ref for location subscription cleanup
+
+  // =================================================================
+  // WEEK 11 – ANGGOTA 1: Push Notification States & Refs
+  // =================================================================
+  const [expoPushToken, setExpoPushToken] = useState(null);
+  const [pushNotifPermStatus, setPushNotifPermStatus] = useState(null); // null | 'granted' | 'denied' | 'undetermined'
+  const [isPushTokenRegistered, setIsPushTokenRegistered] = useState(false);
+  const [pushRegistrationError, setPushRegistrationError] = useState(null);
+  const [lastPushNotification, setLastPushNotification] = useState(null); // last received notification
+
+  // Refs for notification listeners (must persist across renders)
+  const notificationListenerRef = useRef(null);
+  const notificationResponseRef = useRef(null);
 
   // Settings State (with Week 7 shakeToRefresh default true)
   const [settings, setSettings] = useState({
@@ -1039,6 +2091,104 @@ function StudyMateApp() {
       console.error('[Week 8] Error loading data:', error.message);
     } finally {
       setIsLoading(false);
+      setCoursesLoading(false);
+      setMaterialsLoading(false);
+      setTasksLoading(false);
+    }
+  };
+
+  // =================================================================
+  // WEEK 6 – ANGGOTA 2: Feature-Level Refresh & Retry Handlers
+  // =================================================================
+
+  /**
+   * handleRefreshCourses:
+   * WEEK 8 – ANGGOTA 2: Asynchronous API Request with Tri-State & Per-User Cache
+   */
+  const handleRefreshCourses = async () => {
+    setCoursesLoading(true);
+    setCoursesError(null);
+    const uid = apiUser?.id;
+    const userKeys = uid ? getUserStorageKeys(uid) : STORAGE_KEYS;
+
+    try {
+      const result = await requestApi('/courses/index.php', { method: 'GET', requiresAuth: true });
+      if (result.ok && result.data?.courses) {
+        setCourses(result.data.courses);
+        setCoursesError(null);
+        await AsyncStorage.setItem(userKeys.COURSES, JSON.stringify(result.data.courses));
+      } else {
+        // Fallback ke cache lokal jika server tidak merespons
+        const stored = await AsyncStorage.getItem(userKeys.COURSES);
+        if (stored) setCourses(JSON.parse(stored));
+        setCoursesError(result.error || 'Gagal memuat mata kuliah dari server.');
+      }
+    } catch (e) {
+      const stored = await AsyncStorage.getItem(userKeys.COURSES);
+      if (stored) setCourses(JSON.parse(stored));
+      setCoursesError('Gagal memuat mata kuliah: ' + e.message);
+    } finally {
+      setCoursesLoading(false);
+    }
+  };
+
+  /**
+   * handleRefreshMaterials:
+   * WEEK 8 – ANGGOTA 2: Asynchronous API Request with Tri-State & Per-User Cache
+   */
+  const handleRefreshMaterials = async () => {
+    setMaterialsLoading(true);
+    setMaterialsError(null);
+    const uid = apiUser?.id;
+    const userKeys = uid ? getUserStorageKeys(uid) : STORAGE_KEYS;
+
+    try {
+      const result = await requestApi('/materials/index.php', { method: 'GET', requiresAuth: true });
+      if (result.ok && result.data?.materials) {
+        setMaterials(result.data.materials);
+        setMaterialsError(null);
+        await AsyncStorage.setItem(userKeys.MATERIALS, JSON.stringify(result.data.materials));
+      } else {
+        const stored = await AsyncStorage.getItem(userKeys.MATERIALS);
+        if (stored) setMaterials(JSON.parse(stored));
+        setMaterialsError(result.error || 'Gagal memuat materi dari server.');
+      }
+    } catch (e) {
+      const stored = await AsyncStorage.getItem(userKeys.MATERIALS);
+      if (stored) setMaterials(JSON.parse(stored));
+      setMaterialsError('Gagal memuat katalog materi: ' + e.message);
+    } finally {
+      setMaterialsLoading(false);
+    }
+  };
+
+  /**
+   * handleRefreshTasks:
+   * WEEK 8 – ANGGOTA 2: Asynchronous API Request for Tasks (Todo List)
+   */
+  const handleRefreshTasks = async () => {
+    setTasksLoading(true);
+    setTasksError(null);
+    const uid = apiUser?.id;
+    const userKeys = uid ? getUserStorageKeys(uid) : STORAGE_KEYS;
+
+    try {
+      const result = await requestApi('/tasks/index.php', { method: 'GET', requiresAuth: true });
+      if (result.ok && result.data?.tasks) {
+        setTasks(result.data.tasks);
+        setTasksError(null);
+        await AsyncStorage.setItem(userKeys.TASKS, JSON.stringify(result.data.tasks));
+      } else {
+        const stored = await AsyncStorage.getItem(userKeys.TASKS);
+        if (stored) setTasks(JSON.parse(stored));
+        setTasksError(result.error || 'Gagal memuat tugas dari server.');
+      }
+    } catch (e) {
+      const stored = await AsyncStorage.getItem(userKeys.TASKS);
+      if (stored) setTasks(JSON.parse(stored));
+      setTasksError('Gagal memuat daftar tugas: ' + e.message);
+    } finally {
+      setTasksLoading(false);
     }
   };
 
@@ -1058,6 +2208,903 @@ function StudyMateApp() {
       await AsyncStorage.setItem(resolvedKey, JSON.stringify(data));
     } catch (e) {
       console.warn('Failed to persist to AsyncStorage:', key, e);
+    }
+  };
+
+  // =================================================================
+  // WEEK 7 – ANGGOTA 3: ACCELEROMETER & SHAKE TO REFRESH IMPLEMENTATION
+  // =================================================================
+
+  /**
+   * handleRefreshHome:
+   * Memperbarui seluruh ringkasan data pembelajaran (Courses, Materials, Tasks)
+   */
+  const handleRefreshHome = async () => {
+    await Promise.all([
+      handleRefreshCourses(),
+      handleRefreshMaterials(),
+      handleRefreshTasks(),
+    ]);
+  };
+
+  /**
+   * handleTriggerShakeRefresh:
+   * Mengatur alur pembaruan data saat goyangan perangkat terdeteksi:
+   * 1. Getaran haptic feedback singkat (expo-haptics / Vibration)
+   * 2. Notifikasi visual "Goyangan terdeteksi! Memperbarui data..."
+   * 3. Menjalankan refresh sesuai tab aktif
+   * 4. Memberikan feedback keberhasilan / status offline
+   */
+  const handleTriggerShakeRefresh = async () => {
+    if (isShakeRefreshingRef.current) return;
+    isShakeRefreshingRef.current = true;
+    setIsShakeRefreshing(true);
+
+    // 1. Berikan feedback getaran singkat
+    await triggerShakeFeedback();
+
+    // 2. Tampilkan banner floating "Goyangan terdeteksi! Memperbarui data..."
+    setShakeBanner({
+      visible: true,
+      message: '📳 Goyangan terdeteksi! Memperbarui data...',
+      status: 'loading',
+    });
+
+    const activeTab = activeTabRef.current;
+    let targetName = 'Data Belajar';
+
+    try {
+      const isOnline = await checkServerConnectivity();
+
+      if (activeTab === 'Courses') {
+        targetName = 'Mata Kuliah';
+        await handleRefreshCourses();
+      } else if (activeTab === 'Materials') {
+        targetName = 'Katalog Materi';
+        await handleRefreshMaterials();
+      } else if (activeTab === 'Tasks') {
+        targetName = 'Daftar Tugas';
+        await handleRefreshTasks();
+      } else {
+        // Tab Home atau Schedule
+        targetName = 'Dashboard Belajar';
+        await handleRefreshHome();
+      }
+
+      if (isOnline) {
+        setShakeBanner({
+          visible: true,
+          message: `✅ Data ${targetName} berhasil diperbarui via Shake to Refresh!`,
+          status: 'success',
+        });
+      } else {
+        setShakeBanner({
+          visible: true,
+          message: `⚠️ Mode Offline: Data ${targetName} dimuat dari penyimpanan lokal.`,
+          status: 'warning',
+        });
+      }
+    } catch (err) {
+      setShakeBanner({
+        visible: true,
+        message: `❌ Gagal memperbarui: ${err.message}`,
+        status: 'error',
+      });
+    } finally {
+      isShakeRefreshingRef.current = false;
+      setIsShakeRefreshing(false);
+      // Auto-hide floating toast setelah 2.8 detik
+      setTimeout(() => {
+        setShakeBanner((prev) => (prev ? { ...prev, visible: false } : null));
+      }, 2800);
+    }
+  };
+
+  /**
+   * Accelerometer Shake Detection Listener:
+   * Membaca nilai sensor X, Y, Z secara internal tanpa menampilkan angka pada UI.
+   * Menggunakan perhitungan magnitude dan delta dengan threshold dan cooldown.
+   * Subscription otomatis dimatikan jika toggle preferensi dimatikan oleh pengguna.
+   */
+  useEffect(() => {
+    if (settings.shakeToRefresh === false) {
+      return;
+    }
+
+    // Set interval 100ms (10Hz) - efisien baterai dan responsif
+    Accelerometer.setUpdateInterval(100);
+
+    const subscription = Accelerometer.addListener(({ x, y, z }) => {
+      // Jangan jalankan refresh jika modal sedang aktif atau sedang proses refresh
+      if (isModalActiveRef.current || isShakeRefreshingRef.current) {
+        lastAccRef.current = { x, y, z };
+        return;
+      }
+
+      const magnitude = Math.sqrt(x * x + y * y + z * z);
+      const last = lastAccRef.current;
+      const delta = Math.abs(x - last.x) + Math.abs(y - last.y) + Math.abs(z - last.z);
+      lastAccRef.current = { x, y, z };
+
+      const now = Date.now();
+      // Threshold: magnitude > 1.85g atau delta goyangan cepat > 1.7g, dengan cooldown 2.5s
+      if ((magnitude > 1.85 || delta > 1.7) && (now - lastShakeTimeRef.current > 2500)) {
+        lastShakeTimeRef.current = now;
+        handleTriggerShakeRefresh();
+      }
+    });
+
+    return () => {
+      subscription && subscription.remove();
+    };
+  }, [settings.shakeToRefresh]);
+
+  // =================================================================
+  // WEEK 8 – ANGGOTA 2: Asynchronous useEffect dengan Tab Synchronization & Cleanup
+  // Mengambil data spesifik saat pengguna berpindah tab dengan proteksi isMounted
+  // untuk mencegah state updates pada unmounted component atau setelah logout.
+  // =================================================================
+  useEffect(() => {
+    if (!isAuthenticated || !apiUser) return;
+    let isCurrent = true;
+
+    const syncTabData = async () => {
+      try {
+        if (currentTab === 'Courses') {
+          await handleRefreshCourses();
+        } else if (currentTab === 'Materials') {
+          await handleRefreshMaterials();
+        } else if (currentTab === 'Tasks') {
+          await handleRefreshTasks();
+        } else if (currentTab === 'Schedule') {
+          await handleLoadProfile();
+        }
+      } catch (err) {
+        if (isCurrent) console.warn('[Tab Sync Error]', err.message);
+      }
+    };
+
+    syncTabData();
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [currentTab, isAuthenticated, apiUser?.id]);
+
+  // =================================================================
+  // WEEK 11 – ANGGOTA 1: Push Notification Registration & Listeners
+  // =================================================================
+
+  /**
+   * registerForPushNotificationsAsync:
+   * 1. Minta izin notifikasi dari pengguna
+   * 2. Dapatkan Expo Push Token dari perangkat
+   * 3. Atur notification channel untuk Android
+   */
+  const registerForPushNotificationsAsync = async () => {
+    try {
+      // Periksa izin notifikasi saat ini
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
+      setPushNotifPermStatus(existingStatus);
+
+      // Minta izin jika belum diberikan
+      if (existingStatus !== 'granted') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+        setPushNotifPermStatus(status);
+      }
+
+      if (finalStatus !== 'granted') {
+        console.warn('[Push] Izin notifikasi tidak diberikan:', finalStatus);
+        setPushRegistrationError('Izin notifikasi tidak diberikan oleh pengguna.');
+        return null;
+      }
+
+      // Atur notification channel untuk Android (SEBELUM ambil token)
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('studymate-notifications', {
+          name: 'StudyMate Notifications',
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#4F46E5',
+          enableVibrate: true,
+          enableLights: true,
+          showBadge: true,
+          description: 'Notifikasi untuk pengingat tugas, materi, dan jadwal kuliah StudyMate.',
+        });
+      }
+
+      // Dapatkan Expo Push Token
+      // WEEK 11 FIX: Pada Expo SDK 53+, remote push notification tidak didukung di Expo Go.
+      // getExpoPushTokenAsync() akan melempar error di Expo Go Android.
+      // Gunakan Development Build (expo-dev-client) untuk menguji push notification.
+      let token = null;
+      try {
+        const tokenData = await Notifications.getExpoPushTokenAsync();
+        token = tokenData.data;
+        console.log('[Push] Expo Push Token:', token);
+      } catch (tokenError) {
+        const errMsg = tokenError?.message || '';
+        // Deteksi error spesifik Expo Go limitation
+        if (errMsg.includes('removed from Expo Go') || errMsg.includes('development build')) {
+          console.warn('[Push] Expo Go tidak mendukung remote push notification pada SDK 53+.');
+          setPushRegistrationError(
+            'Push Notification remote tidak didukung di Expo Go (SDK 53+). ' +
+            'Gunakan Development Build untuk menguji fitur ini. ' +
+            'Jalankan: npx expo run:android'
+          );
+        } else {
+          console.warn('[Push] Gagal mendapatkan Expo Push Token:', errMsg);
+          setPushRegistrationError(errMsg || 'Gagal mendapatkan Expo Push Token.');
+        }
+        return null;
+      }
+
+      if (token) {
+        setExpoPushToken(token);
+      }
+
+      return token;
+    } catch (error) {
+      console.error('[Push] Error pada proses registrasi push notification:', error);
+      setPushRegistrationError(error.message || 'Gagal mendapatkan push token.');
+      return null;
+    }
+  };
+
+  /**
+   * sendPushTokenToBackend:
+   * WEEK 11 – ANGGOTA 1: Kirim push token ke backend PHP untuk disimpan
+   * di tabel device_tokens agar server dapat mengirim notifikasi.
+   */
+  const sendPushTokenToBackend = async (token) => {
+    if (!token || !isAuthenticated) return;
+    try {
+      const result = await requestApi('/notifications/register-device.php', {
+        method: 'POST',
+        body: {
+          push_token: token,
+          platform: Platform.OS,
+        },
+        requiresAuth: true,
+      });
+
+      if (result.ok && result.data?.success) {
+        console.log('[Push] Token berhasil didaftarkan ke backend:', result.data);
+        setIsPushTokenRegistered(true);
+        setPushRegistrationError(null);
+      } else {
+        console.warn('[Push] Gagal mendaftarkan token:', result.error || result.data?.message);
+        setPushRegistrationError(result.data?.message || 'Gagal mendaftarkan token ke server.');
+      }
+    } catch (error) {
+      console.warn('[Push] Error saat kirim token ke backend:', error.message);
+      setPushRegistrationError('Gagal menghubungi server untuk mendaftarkan token.');
+    }
+  };
+
+  /**
+   * unregisterPushToken:
+   * WEEK 11 – ANGGOTA 1: Nonaktifkan push token di backend saat logout
+   * agar pengguna tidak menerima notifikasi setelah keluar.
+   */
+  const unregisterPushToken = async () => {
+    if (!expoPushToken) return;
+    try {
+      await requestApi('/notifications/unregister-device.php', {
+        method: 'POST',
+        body: { push_token: expoPushToken },
+        requiresAuth: true,
+      });
+      console.log('[Push] Token berhasil dinonaktifkan di backend.');
+    } catch (error) {
+      console.warn('[Push] Error saat unregister token:', error.message);
+    }
+    // Reset state apapun yang terjadi
+    setIsPushTokenRegistered(false);
+  };
+
+  /**
+   * handleSendTestNotification:
+   * WEEK 11 – ANGGOTA 2: Mengirim push notification melalui backend
+   * untuk menguji fitur notifikasi end-to-end.
+   */
+  const handleSendTestNotification = async () => {
+    if (!isAuthenticated) return;
+
+    try {
+      const result = await requestApi('/notifications/send.php', {
+        method: 'POST',
+        body: {
+          title: '📚 StudyMate Reminder',
+          body: `Hai ${apiUser?.name || 'Mahasiswa'}! Jangan lupa pelajari materi untuk kuliah besok.`,
+          data: {
+            type: 'study_reminder',
+            destination: 'Materials',
+            timestamp: new Date().toISOString(),
+          },
+        },
+        requiresAuth: true,
+      });
+
+      if (result.ok && result.data?.success) {
+        Alert.alert('Notifikasi Terkirim! ✅', 'Push notification berhasil dikirim melalui Expo Push Service.');
+      } else {
+        Alert.alert('Gagal', result.data?.message || 'Tidak dapat mengirim notifikasi.');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Gagal menghubungi server: ' + error.message);
+    }
+  };
+
+  // =================================================================
+  // WEEK 11 – ANGGOTA 3: Notification Listeners useEffect
+  // Setup listener untuk notifikasi foreground dan response (tap).
+  // Harus unconditional di top-level, tidak di dalam conditional.
+  // =================================================================
+  useEffect(() => {
+    // Listener 1: Notifikasi diterima saat aplikasi di foreground
+    notificationListenerRef.current = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        console.log('[Push] Notifikasi diterima (foreground):', notification.request.content.title);
+        setLastPushNotification(notification);
+
+        // Tambahkan ke in-app notifications list
+        const content = notification.request.content;
+        const newNotif = {
+          id: `push_${Date.now()}`,
+          title: content.title || 'Notifikasi StudyMate',
+          message: content.body || '',
+          time: 'Baru saja',
+          read: false,
+          type: content.data?.type || 'push',
+        };
+        setNotifications((prev) => [newNotif, ...prev]);
+      }
+    );
+
+    // Listener 2: Pengguna mengetuk notifikasi (dari background/terminated)
+    notificationResponseRef.current = Notifications.addNotificationResponseReceivedListener(
+      (response) => {
+        const data = response.notification.request.content.data || {};
+        console.log('[Push] Notifikasi di-tap, data:', JSON.stringify(data));
+
+        // Navigasi berdasarkan tipe notifikasi
+        const destination = data.destination || data.type || '';
+        switch (destination.toLowerCase()) {
+          case 'tasks':
+          case 'task_reminder':
+            setCurrentTab('Tasks');
+            break;
+          case 'materials':
+          case 'material_announcement':
+          case 'study_reminder':
+            setCurrentTab('Materials');
+            break;
+          case 'schedule':
+          case 'schedule_reminder':
+            setCurrentTab('Schedule');
+            break;
+          case 'courses':
+            setCurrentTab('Courses');
+            break;
+          case 'location':
+            setCurrentTab('Location');
+            break;
+          default:
+            setCurrentTab('Home');
+            break;
+        }
+      }
+    );
+
+    // Cek apakah ada notifikasi yang membuka aplikasi (dari terminated state)
+    const handleInitialNotification = async () => {
+      try {
+        const response = typeof Notifications.getLastNotificationResponse === 'function'
+          ? Notifications.getLastNotificationResponse()
+          : await Notifications.getLastNotificationResponseAsync();
+        if (response) {
+          const data = response.notification?.request?.content?.data || {};
+          console.log('[Push] Aplikasi dibuka dari notifikasi (terminated):', JSON.stringify(data));
+          const destination = String(data.destination || data.type || '').toLowerCase();
+          if (destination) {
+            switch (destination) {
+              case 'tasks':
+              case 'task_reminder':
+                setCurrentTab('Tasks');
+                break;
+              case 'materials':
+              case 'material_announcement':
+              case 'study_reminder':
+                setCurrentTab('Materials');
+                break;
+              case 'schedule':
+              case 'schedule_reminder':
+                setCurrentTab('Schedule');
+                break;
+              case 'courses':
+                setCurrentTab('Courses');
+                break;
+              case 'location':
+                setCurrentTab('Location');
+                break;
+              default:
+                break;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[Push] Gagal membaca initial notification response:', err?.message);
+      }
+    };
+    handleInitialNotification();
+
+    return () => {
+      if (notificationListenerRef.current && typeof notificationListenerRef.current.remove === 'function') {
+        notificationListenerRef.current.remove();
+      }
+      if (notificationResponseRef.current && typeof notificationResponseRef.current.remove === 'function') {
+        notificationResponseRef.current.remove();
+      }
+    };
+  }, []);
+
+  // =================================================================
+  // WEEK 11 – ANGGOTA 1: Auto-register push token setelah login
+  // =================================================================
+  useEffect(() => {
+    if (!isAuthenticated || !apiUser?.id) return;
+    let isCurrent = true;
+
+    const setupPushNotifications = async () => {
+      const token = await registerForPushNotificationsAsync();
+      if (token && isCurrent) {
+        await sendPushTokenToBackend(token);
+      }
+    };
+
+    setupPushNotifications();
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [isAuthenticated, apiUser?.id]);
+
+  // =================================================================
+  // SPRINT 04 – ANGGOTA 2: AUTH HANDLERS (Register & Login via REST API)
+  // =================================================================
+
+  /**
+   * handleApiRegister:
+   * BUG FIX Sprint 04:
+   * - Sebelumnya memanggil handleApiLogin() di dalam try-block → double isAuthLoading
+   * - Sekarang register hanya mendaftarkan akun, lalu redirect ke Login
+   * - Alur lebih aman: user login sendiri → token hanya diterbitkan via /auth/login.php
+   */
+  const handleApiRegister = async () => {
+    // Cegah double submit
+    if (isAuthLoading) return;
+    setAuthError('');
+
+    // Validasi input sisi client
+    if (!authName.trim() || !authEmail.trim() || !authPassword) {
+      setAuthError('Semua field wajib diisi.');
+      return;
+    }
+    if (!authEmail.includes('@') || !authEmail.includes('.')) {
+      setAuthError('Format email tidak valid.');
+      return;
+    }
+    if (authPassword.length < 6) {
+      setAuthError('Password minimal 6 karakter.');
+      return;
+    }
+    if (authPassword !== authConfirmPassword) {
+      setAuthError('Password dan konfirmasi password tidak cocok.');
+      return;
+    }
+
+    console.log('[REGISTER] Memulai registrasi untuk:', authEmail.trim().toLowerCase());
+    console.log('[REGISTER] API_URL:', API_URL);
+    setIsAuthLoading(true);
+    try {
+      const result = await apiPost('/auth/register.php', {
+        name: authName.trim(),
+        email: authEmail.trim().toLowerCase(),
+        password: authPassword,
+      });
+      console.log('[REGISTER] Response:', JSON.stringify(result.data).substring(0, 150));
+
+      if (result.ok && result.data.success) {
+        // BUG FIX: Jangan panggil handleApiLogin() di sini (menyebabkan double loading state)
+        // Tampilkan pesan sukses & arahkan ke Login agar user login sendiri
+        setAuthError(''); // clear error
+        Alert.alert(
+          'Registrasi Berhasil! 🎉',
+          'Akun berhasil dibuat. Silakan masuk menggunakan email dan password yang sudah didaftarkan.',
+          [{
+            text: 'Masuk Sekarang',
+            onPress: () => {
+              setAuthScreen('login');
+              setAuthName('');
+              setAuthConfirmPassword('');
+              // Pertahankan email & password agar tidak perlu ketik ulang
+            },
+          }]
+        );
+      } else {
+        setAuthError(result.data.message || 'Registrasi gagal. Coba lagi.');
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') {
+        setAuthError('Request timeout (10 detik). Periksa koneksi dan pastikan XAMPP berjalan.');
+      } else {
+        setAuthError(e.message || 'Tidak dapat terhubung ke server. Pastikan XAMPP berjalan dan IP sudah benar.');
+      }
+    } finally {
+      // BUG FIX: finally SELALU mengembalikan loading ke false
+      setIsAuthLoading(false);
+    }
+  };
+
+  /**
+   * handleApiLogin:
+   * BUG FIX Sprint 04:
+   * - Tambahkan guard: cegah double-submit jika sudah loading
+   * - Tambahkan timeout message yang jelas
+   * - Pisahkan penyimpanan SecureStore ke try-catch terpisah agar error SecureStore
+   *   tidak menyebabkan loading stuck
+   * - loadAllData() di-wrap agar error-nya tidak bubble ke catch utama
+   */
+  const handleApiLogin = async (emailOverride, passwordOverride) => {
+    // Cegah double submit
+    if (isAuthLoading) return;
+    setAuthError('');
+
+    const email = (emailOverride || authEmail).trim().toLowerCase();
+    const password = passwordOverride || authPassword;
+
+    if (!email || !password) {
+      setAuthError('Email dan password wajib diisi.');
+      return;
+    }
+
+    console.log('[LOGIN] Memulai login untuk:', email);
+    console.log('[LOGIN] API_URL:', API_URL);
+    setIsAuthLoading(true);
+
+    // WEEK 11 FIX: Deklarasikan result di luar try agar dapat diakses di Step 4
+    let loginResult = null;
+
+    try {
+      // Step 1: Kirim kredensial ke backend PHP
+      loginResult = await apiPost('/auth/login.php', { email, password });
+      console.log('[LOGIN] Response:', JSON.stringify(loginResult.data).substring(0, 150));
+
+      if (loginResult.ok && loginResult.data.success) {
+        const { access_token, user } = loginResult.data;
+
+        // Step 2: Simpan token & data ke SecureStore (wrap terpisah agar error tidak stuck)
+        try {
+          await saveAccessToken(access_token);
+          await saveUserData(user);
+        } catch (secureStoreErr) {
+          console.warn('[Login] SecureStore error (non-fatal):', secureStoreErr.message);
+          // Tetap lanjutkan login meskipun SecureStore gagal (sesi tidak persisten)
+        }
+
+        // Step 3: Update state autentikasi – ini yang membuka Dashboard
+        setApiUser(user);
+        setUserProfile((prev) => ({ ...prev, name: user.name, email: user.email }));
+        setIsAuthenticated(true);
+        // isAuthLoading akan di-false oleh finally sebelum loadAllData
+      } else {
+        setAuthError(loginResult.data.message || 'Email atau password salah.');
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') {
+        setAuthError('Request timeout (10 detik). Periksa koneksi Wi-Fi dan pastikan XAMPP berjalan.');
+      } else {
+        setAuthError(e.message || 'Tidak dapat terhubung ke server. Pastikan API_URL sudah benar.');
+      }
+    } finally {
+      // BUG FIX: selalu reset loading di sini – SEBELUM loadAllData agar UI tidak freeze
+      setIsAuthLoading(false);
+    }
+
+    // Step 4: Muat data per-user dari API (Week 8: gunakan userId untuk namespace)
+    // Muat avatar dari cache per-user terlebih dahulu
+    if (loginResult?.ok && loginResult?.data?.success) {
+      const userId = loginResult.data.user?.id;
+      if (userId) {
+        const cachedAvatar = await AsyncStorage.getItem(`@studymate_avatar_${userId}`);
+        if (cachedAvatar) setProfileAvatarUri(cachedAvatar);
+      }
+      loadAllData(loginResult.data.user?.id).catch((e) => console.warn('[Login] loadAllData error:', e.message));
+    } else {
+      loadAllData().catch((e) => console.warn('[Login] loadAllData error:', e.message));
+    }
+  };
+
+  /**
+   * handleApiLogout:
+   * Sprint 04 – Anggota 3: Session Cleared
+   * 1. Kirim POST /auth/logout.php agar token dicabut di server (stateful revocation).
+   * 2. Hapus token & data user dari SecureStore.
+   * 3. Reset state dan arahkan ke halaman login.
+   */
+  const handleApiLogout = async () => {
+    Alert.alert(
+      'Konfirmasi Logout',
+      'Apakah kamu yakin ingin keluar dari StudyMate?',
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Logout',
+          style: 'destructive',
+          onPress: async () => {
+            // WEEK 11: Nonaktifkan push token di server sebelum token JWT dicabut
+            try {
+              await unregisterPushToken();
+            } catch (e) {
+              console.warn('[Logout] Gagal menonaktifkan push token:', e?.message);
+            }
+
+            try {
+              // Cabut token di server
+              await apiPostAuth('/auth/logout.php');
+            } catch (e) {
+              console.warn('[Logout] Tidak bisa menghubungi server, tetap logout lokal.');
+            }
+
+            // Hapus token dari SecureStore (PENTING: dilakukan terlepas dari respons server)
+            await deleteAccessToken();
+            await deleteUserData();
+
+            // =================================================================
+            // WEEK 8 – ANGGOTA 1: User Data Isolation on Logout
+            // Bersihkan seluruh state data pengguna dari memori aplikasi agar
+            // akun berikutnya memulai dari kondisi bersih tanpa kebocoran data.
+            // =================================================================
+            setCourses([]);
+            setMaterials([]);
+            setTasks([]);
+            setNotifications([]);
+            setProfileAvatarUri(null);
+            setUserProfile({
+              name: '',
+              email: '',
+              nim: '',
+              major: '',
+              campus: '',
+              university: '',
+              semester: null,
+              studyStreakDays: 0,
+            });
+            // WEEK 10: Reset location state on logout
+            setCurrentLocation(null);
+            setReverseAddress(null);
+            setLocationError(null);
+            setGeofences([]);
+            setGeofenceStatuses({});
+            setGeofenceAlerted({});
+            // Stop any active location subscription
+            if (locationSubRef.current) {
+              locationSubRef.current.remove();
+              locationSubRef.current = null;
+            }
+
+            // WEEK 11: Reset push notification state on logout (User Isolation)
+            setExpoPushToken(null);
+            setIsPushTokenRegistered(false);
+            setPushRegistrationError(null);
+            setLastPushNotification(null);
+
+            // Bersihkan seluruh state sesi
+            setApiUser(null);
+            setIsAuthenticated(false);
+            setAuthScreen('login');
+            setAuthEmail('');
+            setAuthPassword('');
+            setAuthName('');
+            setAuthConfirmPassword('');
+            setAuthError('');
+            setApiTestResult(null);
+          },
+        },
+      ]
+    );
+  };
+
+  /**
+   * handleTestProtectedApi:
+   * Sprint 04 – Anggota 3: Test Authenticated Request ke GET /users/me.php
+   * Membuktikan bahwa Authorization Header + Bearer Token berfungsi.
+   */
+  /**
+   * handleTestProtectedApi:
+   * Sprint 04 – Test Authenticated Request ke GET /users/me.php
+   * Membuktikan bahwa Authorization Header + Bearer Token berfungsi.
+   */
+  const handleTestProtectedApi = async () => {
+    setIsApiTesting(true);
+    setApiTestResult(null);
+
+    try {
+      const result = await requestApi('/users/me.php', { method: 'GET', requiresAuth: true });
+      setApiTestResult({
+        success: result.ok,
+        status: result.status,
+        friendlyError: result.error,
+        data: result.data || { error: result.error },
+        isTimeout: result.isTimeout,
+        isOffline: result.isOffline,
+        timestamp: new Date().toLocaleTimeString('id-ID'),
+      });
+    } catch (e) {
+      setApiTestResult({
+        success: false,
+        status: 0,
+        friendlyError: getFriendlyErrorMessage(0, null, 'NETWORK'),
+        data: { message: e.message },
+        timestamp: new Date().toLocaleTimeString('id-ID'),
+      });
+    } finally {
+      setIsApiTesting(false);
+    }
+  };
+
+  // =================================================================
+  // WEEK 8 – ANGGOTA 3: PROFILE MANAGEMENT & EDIT PROFILE HANDLERS
+  // =================================================================
+  const handleLoadProfile = async () => {
+    setProfileLoading(true);
+    try {
+      const result = await requestApi('/users/me.php', { method: 'GET', requiresAuth: true });
+      if (result.ok && result.data?.user) {
+        const u = result.data.user;
+        setApiUser(u);
+        setUserProfile((prev) => ({
+          ...prev,
+          name: u.name,
+          email: u.email,
+          university: u.university || '',
+          major: u.major || '',
+          semester: u.semester || null,
+        }));
+        if (u.avatar_path) {
+          const avatarUrl = API_URL.startsWith('http')
+            ? `${API_URL.replace('/studymate-api', '')}/studymate-api/${u.avatar_path}`
+            : `http://192.168.1.5/studymate-api/${u.avatar_path}`;
+          setProfileAvatarUri(avatarUrl);
+          await AsyncStorage.setItem(`@studymate_avatar_${u.id}`, avatarUrl);
+        }
+      }
+    } catch (e) {
+      console.warn('[Profile Load Warning]', e.message);
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const handlePickProfilePhoto = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Izin Galeri Diperlukan',
+          'StudyMate membutuhkan izin akses galeri foto untuk memilih foto profil baru.'
+        );
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const pickedUri = result.assets[0].uri;
+        setEditProfilePhotoUri(pickedUri);
+        setEditProfilePhotoPreview(pickedUri);
+      }
+    } catch (err) {
+      Alert.alert('Gagal Membuka Galeri', 'Terjadi kesalahan saat memilih foto: ' + err.message);
+    }
+  };
+
+  const handleSaveProfile = async (newName, newUniversity, newMajor, newSemester) => {
+    if (!newName.trim()) {
+      Alert.alert('Perhatian', 'Nama lengkap pengguna wajib diisi.');
+      return;
+    }
+    setIsSavingProfile(true);
+    try {
+      // 1. Simpan nama, universitas, jurusan, semester ke server via PATCH /users/update-profile.php
+      const result = await requestApi('/users/update-profile.php', {
+        method: 'PATCH',
+        body: {
+          name: newName.trim(),
+          university: (newUniversity || '').trim(),
+          major: (newMajor || '').trim(),
+          semester: newSemester || null,
+        },
+        requiresAuth: true,
+      });
+
+      if (!result.ok) {
+        Alert.alert('Gagal Menyimpan Profil', result.error || 'Server menolak pembaruan profil.');
+        return;
+      }
+
+      const updatedUser = result.data?.user;
+      if (updatedUser) {
+        setApiUser((prev) => ({ ...prev, ...updatedUser }));
+        setUserProfile((prev) => ({
+          ...prev,
+          name: updatedUser.name,
+          university: updatedUser.university || '',
+          major: updatedUser.major || '',
+          semester: updatedUser.semester || null,
+        }));
+        await saveUserData({ ...apiUser, ...updatedUser });
+      }
+
+      // 2. Unggah foto avatar ke backend jika pengguna memilih foto baru dari galeri
+      if (editProfilePhotoUri) {
+        const persistentAvatarUri = await persistImageAsync(editProfilePhotoUri);
+
+        const token = await getAccessToken();
+        const formData = new FormData();
+        formData.append('avatar', {
+          uri: persistentAvatarUri,
+          name: `avatar_${apiUser?.id || 'usr'}_${Date.now()}.jpg`,
+          type: 'image/jpeg',
+        });
+
+        const uploadUrl = API_URL.startsWith('http')
+          ? `${API_URL}/users/upload-avatar.php`
+          : `http://192.168.1.5/studymate-api/users/upload-avatar.php`;
+
+        try {
+          const uploadRes = await fetch(uploadUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            body: formData,
+          });
+          const uploadData = await uploadRes.json();
+          if (uploadData.success && uploadData.avatar_url) {
+            setProfileAvatarUri(uploadData.avatar_url);
+            if (apiUser?.id) {
+              await AsyncStorage.setItem(`@studymate_avatar_${apiUser.id}`, uploadData.avatar_url);
+            }
+          } else {
+            setProfileAvatarUri(persistentAvatarUri);
+            if (apiUser?.id) {
+              await AsyncStorage.setItem(`@studymate_avatar_${apiUser.id}`, persistentAvatarUri);
+            }
+          }
+        } catch (uploadErr) {
+          console.warn('[Avatar Upload Network]', uploadErr.message);
+          setProfileAvatarUri(persistentAvatarUri);
+          if (apiUser?.id) {
+            await AsyncStorage.setItem(`@studymate_avatar_${apiUser.id}`, persistentAvatarUri);
+          }
+        }
+      }
+
+      setIsEditProfileVisible(false);
+      setEditProfilePhotoUri(null);
+      Alert.alert('Profil Diperbarui 🎉', 'Profil mahasiswa Anda berhasil disimpan.');
+    } catch (e) {
+      Alert.alert('Gagal', 'Terjadi masalah saat menyimpan profil: ' + e.message);
+    } finally {
+      setIsSavingProfile(false);
     }
   };
 
@@ -2828,6 +4875,134 @@ function StudyMateApp() {
             }}
             trackColor={{ false: '#CBD5E1', true: COLORS.primary }}
           />
+        </View>
+      </View>
+
+      {/* WEEK 11: Status & Pengaturan Push Notification Perangkat */}
+      <Text style={[styles.sectionTitle, { marginTop: 22, marginBottom: 10 }]}>
+        Status Push Notification 🔔
+      </Text>
+
+      <View style={styles.settingsContainer}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+            <Ionicons
+              name={pushNotifPermStatus === 'granted' ? 'notifications' : 'notifications-off-outline'}
+              size={20}
+              color={pushNotifPermStatus === 'granted' ? COLORS.emerald : COLORS.amber}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingLabel}>Izin Notifikasi Perangkat</Text>
+              <Text style={styles.settingDesc}>
+                {pushNotifPermStatus === 'granted'
+                  ? 'Diizinkan — perangkat dapat menerima pengingat.'
+                  : pushNotifPermStatus === 'denied'
+                    ? 'Ditolak — aktifkan izin melalui Pengaturan Perangkat.'
+                    : 'Belum dikonfigurasi.'}
+              </Text>
+            </View>
+          </View>
+          <Badge
+            label={
+              pushNotifPermStatus === 'granted'
+                ? 'Aktif'
+                : pushNotifPermStatus === 'denied'
+                  ? 'Ditolak'
+                  : 'Menunggu'
+            }
+            color={
+              pushNotifPermStatus === 'granted'
+                ? COLORS.emerald
+                : pushNotifPermStatus === 'denied'
+                  ? COLORS.rose
+                  : COLORS.amber
+            }
+            bg={
+              pushNotifPermStatus === 'granted'
+                ? COLORS.emeraldLight
+                : pushNotifPermStatus === 'denied'
+                  ? COLORS.roseLight
+                  : COLORS.amberLight
+            }
+          />
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, marginBottom: 12 }}>
+          <View style={{ flex: 1, marginRight: 10 }}>
+            <Text style={styles.settingLabel}>Registrasi Perangkat ke Server</Text>
+            <Text style={styles.settingDesc}>
+              {isPushTokenRegistered
+                ? 'Perangkat terdaftar dan siap menerima push notification.'
+                : 'Perangkat belum terdaftar ke server StudyMate.'}
+            </Text>
+          </View>
+          <Badge
+            label={isPushTokenRegistered ? 'Terdaftar' : 'Belum'}
+            color={isPushTokenRegistered ? COLORS.primary : COLORS.textMuted}
+            bg={isPushTokenRegistered ? COLORS.primaryLight : COLORS.inputBackground}
+          />
+        </View>
+
+        {pushRegistrationError ? (
+          <View
+            style={{
+              backgroundColor: COLORS.amberLight,
+              borderRadius: 10,
+              padding: 10,
+              marginBottom: 12,
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 8,
+            }}
+          >
+            <Ionicons name="information-circle-outline" size={18} color={COLORS.amber} style={{ marginTop: 1 }} />
+            <Text style={{ flex: 1, fontSize: 12, color: COLORS.textPrimary, lineHeight: 17 }}>
+              {pushRegistrationError}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {pushNotifPermStatus === 'denied' ? (
+            <TouchableOpacity
+              style={[styles.uploadScheduleButton, { flex: 1, backgroundColor: COLORS.amber }]}
+              onPress={() => Linking.openSettings()}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="settings-outline" size={17} color="#FFFFFF" />
+              <Text style={styles.uploadScheduleButtonText}>Buka Pengaturan HP</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[styles.uploadScheduleButton, { flex: 1 }]}
+              onPress={async () => {
+                const token = await registerForPushNotificationsAsync();
+                if (token) {
+                  await sendPushTokenToBackend(token);
+                  Alert.alert('Berhasil', 'Perangkat berhasil didaftarkan untuk menerima notifikasi.');
+                }
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="notifications-outline" size={17} color="#FFFFFF" />
+              <Text style={styles.uploadScheduleButtonText}>
+                {isPushTokenRegistered ? 'Perbarui Registrasi' : 'Aktifkan Notifikasi'}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {isPushTokenRegistered && (
+            <TouchableOpacity
+              style={[styles.uploadScheduleButton, { flex: 1, backgroundColor: COLORS.emerald }]}
+              onPress={handleSendTestNotification}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="paper-plane-outline" size={17} color="#FFFFFF" />
+              <Text style={styles.uploadScheduleButtonText}>Kirim Pengingat</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
