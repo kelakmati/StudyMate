@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, createContext, useContext, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -16,6 +16,7 @@ import {
   Image,
   Vibration,
   Linking,
+  AppState,
   useWindowDimensions,
 } from 'react-native';
 import {
@@ -29,7 +30,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as SecureStore from 'expo-secure-store';
 import NetInfo from '@react-native-community/netinfo';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView, CameraType, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
@@ -38,25 +39,52 @@ import * as Notifications from 'expo-notifications';
 import MapView, { Marker, Circle } from 'react-native-maps';
 
 // =================================================================
-// 1. DESIGN SYSTEM: COLOR PALETTE & TOKENS (STUDYMATE IDENTITY)
+// WEEK 11 – ANGGOTA 3: Notification Handler (Module Level)
+// Harus diatur di luar komponen agar notifikasi foreground dapat
+// ditangani meskipun aplikasi sedang di latar depan.
 // =================================================================
-const COLORS = {
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+// =================================================================
+// 1. DESIGN SYSTEM: COLOR PALETTE & TOKENS (STUDYMATE IDENTITY)
+// WEEK 12 – ANGGOTA 2: Light Mode & Dark Mode Theme Tokens
+// =================================================================
+const LIGHT_COLORS = {
+  isDark: false,
   // Brand Colors
   primary: '#4F46E5', // Indigo 600 (Warna Utama StudyMate)
   primaryLight: '#EEF2FF', // Indigo 50
   primaryDark: '#3730A3', // Indigo 800
+  primaryBorder: '#C7D2FE',
   secondary: '#0EA5E9', // Sky 500
   secondaryLight: '#E0F2FE', // Sky 50
   accent: '#8B5CF6', // Purple 500 (AI Feature Accent)
   accentLight: '#F3E8FF', // Purple 50
+  violet: '#7C3AED',
+  violetLight: '#EDE9FE',
 
   // Semantic
   emerald: '#10B981', // Success / Sudah Dipelajari
   emeraldLight: '#D1FAE5',
+  emeraldText: '#065F46',
+  emeraldSubtext: '#047857',
   amber: '#F59E0B', // Warning / PPT / Deadline Dekat
   amberLight: '#FEF3C7',
+  amberText: '#B45309',
+  amberSubtext: '#92400E',
+  amberBorder: '#FDE68A',
   rose: '#EF4444', // Danger / PDF / Urgent
   roseLight: '#FEE2E2',
+  roseText: '#9F1239',
+  roseBorder: '#FECACA',
 
   // Neutrals (Accessible & High Contrast - WCAG AAA)
   background: '#F8FAFC', // Slate 50
@@ -69,6 +97,49 @@ const COLORS = {
   divider: '#F1F5F9',
 };
 
+const DARK_COLORS = {
+  isDark: true,
+  // Brand Colors (Adjusted for Dark Surface Contrast)
+  primary: '#6366F1', // Indigo 500
+  primaryLight: '#ffffffff', // Indigo 950
+  primaryDark: '#000000ff', // Indigo 200 (for text on dark surface)
+  primaryBorder: '#3730A3', // Indigo 800
+  secondary: '#38BDF8', // Sky 400
+  secondaryLight: '#0C4A6E', // Sky 900
+  accent: '#A78BFA', // Purple 400
+  accentLight: '#2E1065', // Purple 950
+  violet: '#C4B5FD', // Violet 300 (high contrast on dark violet)
+  violetLight: '#2E1065', // Violet 950
+
+  // Semantic
+  emerald: '#34D399',
+  emeraldLight: '#064E3B',
+  emeraldText: '#6EE7B7',
+  emeraldSubtext: '#A7F3D0',
+  amber: '#FBBF24',
+  amberLight: '#451A03',
+  amberText: '#FCD34D',
+  amberSubtext: '#FDE68A',
+  amberBorder: '#78350F',
+  rose: '#F87171',
+  roseLight: '#450A0A',
+  roseText: '#FDA4AF',
+  roseBorder: '#7F1D1D',
+
+  // Neutrals (High Contrast Dark Mode)
+  background: '#0F172A', // Slate 900
+  card: '#1E293B', // Slate 800
+  cardBorder: '#334155', // Slate 700
+  textPrimary: '#0760baff', // Slate 50
+  textSecondary: '#CBD5E1', // Slate 300
+  textMuted: '#94A3B8', // Slate 400
+  inputBackground: '#0F172A', // Slate 900
+  divider: '#334155', // Slate 700
+};
+
+// Default fallback palette for module-level helpers
+const COLORS = LIGHT_COLORS;
+
 const STORAGE_KEYS = {
   COURSES: '@studymate_courses_v2',
   MATERIALS: '@studymate_materials_v2',
@@ -76,6 +147,7 @@ const STORAGE_KEYS = {
   NOTIFICATIONS: '@studymate_notifications_v2',
   SETTINGS: '@studymate_settings_v2',
   USER_PROFILE: '@studymate_profile_v2',
+  THEME_MODE: '@studymate_theme_mode_v1', // WEEK 12: Global Theme Persistence
 };
 
 // =================================================================
@@ -103,13 +175,200 @@ const getUserStorageKeys = (userId) => ({
 // Cara cek IP lokal: buka CMD → ketik: ipconfig
 // Contoh: 'http://192.168.1.10/studymate-api'
 // =================================================================
-const API_URL = 'http://10.25.43.7/studymate-api'; // ← GANTI IP INI
+const API_URL = 'http://172.16.43.153/studymate-api'; // ← GANTI IP INI
 
 // Secure key untuk menyimpan token di SecureStore
 const SECURE_KEYS = {
   ACCESS_TOKEN: 'studymate_access_token',
   USER_DATA: 'studymate_user_data',
 };
+
+// =================================================================
+// WEEK 12 – GLOBAL STATE MANAGEMENT, PERSISTENCE & APP LIFECYCLE
+// =================================================================
+// Anggota 1: Context API sebagai satu sumber kebenaran (Single Source of Truth)
+//            untuk data pengguna & status autentikasi antarhalaman.
+// Anggota 2: Persistence preferensi non-sensitif (tema Light/Dark) menggunakan
+//            AsyncStorage dengan hydration saat startup (tanpa menyimpan JWT).
+// Anggota 3: App Lifecycle menggunakan AppState ('active' | 'inactive' | 'background')
+//            dengan cleanup listener menggunakan subscription.remove().
+// =================================================================
+const DEFAULT_GLOBAL_USER = {
+  id: null,
+  name: '',
+  email: '',
+  university: '',
+  major: '',
+  semester: null,
+  avatar_path: null,
+  avatarUri: null,
+  studyStreakDays: 14,
+};
+
+const StudyMateContext = createContext(null);
+
+const useStudyMate = () => {
+  const ctx = useContext(StudyMateContext);
+  if (!ctx) {
+    return {
+      user: DEFAULT_GLOBAL_USER,
+      setUser: () => { },
+      updateUserProfile: () => { },
+      clearUserSession: () => { },
+      isAuthenticated: false,
+      setIsAuthenticated: () => { },
+      themeMode: 'light',
+      isDarkMode: false,
+      themeColors: LIGHT_COLORS,
+      styles: createStyles(LIGHT_COLORS),
+      setThemeMode: () => { },
+      toggleTheme: () => { },
+      isHydrated: true,
+      appState: 'active',
+      lastBackgroundAt: null,
+      lastActiveRefreshAt: null,
+      setLastActiveRefreshAt: () => { },
+    };
+  }
+  return ctx;
+};
+
+function StudyMateProvider({ children }) {
+  // ── Task 01 (Anggota 1): Global User & Auth State ─────────────
+  const [user, setUser] = useState(DEFAULT_GLOBAL_USER);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  // ── Task 02 (Anggota 2): Global Theme State & Hydration ───────
+  const [themeMode, setThemeModeState] = useState('light');
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  // ── Task 03 (Anggota 3): App Lifecycle State ──────────────────
+  const [appState, setAppState] = useState(AppState.currentState || 'active');
+  const [lastBackgroundAt, setLastBackgroundAt] = useState(null);
+  const [lastActiveRefreshAt, setLastActiveRefreshAt] = useState(null);
+
+  // Task 02: Hydrate preferensi tema dari AsyncStorage saat startup
+  useEffect(() => {
+    let isMounted = true;
+    const hydrateTheme = async () => {
+      try {
+        const savedTheme = await AsyncStorage.getItem(STORAGE_KEYS.THEME_MODE);
+        if (isMounted && (savedTheme === 'light' || savedTheme === 'dark')) {
+          setThemeModeState(savedTheme);
+        }
+      } catch (e) {
+        console.warn('[Week12 Persistence] Gagal memuat preferensi tema:', e?.message);
+      } finally {
+        if (isMounted) {
+          setIsHydrated(true);
+        }
+      }
+    };
+    hydrateTheme();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Task 03: Pantau AppState ('active', 'inactive', 'background') dengan cleanup
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      setAppState((prevState) => {
+        if (prevState !== nextAppState) {
+          console.log(`[Week12 AppState] Transisi: ${prevState} -> ${nextAppState}`);
+        }
+        return nextAppState;
+      });
+      if (nextAppState === 'background' || nextAppState === 'inactive') {
+        setLastBackgroundAt(Date.now());
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, []);
+
+  const setThemeMode = useCallback(async (nextMode) => {
+    const validMode = nextMode === 'dark' ? 'dark' : 'light';
+    setThemeModeState(validMode);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.THEME_MODE, validMode);
+    } catch (e) {
+      console.warn('[Week12 Persistence] Gagal menyimpan tema:', e?.message);
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setThemeModeState((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      AsyncStorage.setItem(STORAGE_KEYS.THEME_MODE, next).catch((e) =>
+        console.warn('[Week12 Persistence] Gagal menyimpan tema:', e?.message)
+      );
+      return next;
+    });
+  }, []);
+
+  const updateUserProfile = useCallback((partial) => {
+    setUser((prev) => ({
+      ...prev,
+      ...(typeof partial === 'function' ? partial(prev) : partial),
+    }));
+  }, []);
+
+  const clearUserSession = useCallback(() => {
+    setUser({ ...DEFAULT_GLOBAL_USER, studyStreakDays: 0 });
+    setIsAuthenticated(false);
+  }, []);
+
+  const isDarkMode = themeMode === 'dark';
+  const themeColors = isDarkMode ? DARK_COLORS : LIGHT_COLORS;
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+
+  const contextValue = useMemo(
+    () => ({
+      user,
+      setUser,
+      updateUserProfile,
+      clearUserSession,
+      isAuthenticated,
+      setIsAuthenticated,
+      themeMode,
+      isDarkMode,
+      themeColors,
+      styles,
+      setThemeMode,
+      toggleTheme,
+      isHydrated,
+      appState,
+      lastBackgroundAt,
+      lastActiveRefreshAt,
+      setLastActiveRefreshAt,
+    }),
+    [
+      user,
+      updateUserProfile,
+      clearUserSession,
+      isAuthenticated,
+      themeMode,
+      isDarkMode,
+      themeColors,
+      styles,
+      setThemeMode,
+      toggleTheme,
+      isHydrated,
+      appState,
+      lastBackgroundAt,
+      lastActiveRefreshAt,
+    ]
+  );
+
+  return (
+    <StudyMateContext.Provider value={contextValue}>
+      {children}
+    </StudyMateContext.Provider>
+  );
+}
 
 // =================================================================
 // SPRINT 04 – ANGGOTA 2: Secure Token Storage Helpers
@@ -211,8 +470,12 @@ const deleteUserData = async () => {
 const persistImageAsync = async (sourceUri) => {
   if (!sourceUri) return null;
   try {
-    const filename = `studymate_scan_${Date.now()}.jpg`;
     const docDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
+    // Jika foto sudah berada di documentDirectory, langsung kembalikan tanpa menyalin ulang
+    if (FileSystem.documentDirectory && sourceUri.startsWith(FileSystem.documentDirectory)) {
+      return sourceUri;
+    }
+    const filename = `studymate_scan_${Date.now()}.jpg`;
     if (docDir) {
       const destinationUri = `${docDir}${filename}`;
       await FileSystem.copyAsync({
@@ -226,6 +489,89 @@ const persistImageAsync = async (sourceUri) => {
     console.warn('[WEEK 7] Gagal menyalin foto ke documentDirectory, menggunakan URI fallback:', e.message);
     return sourceUri;
   }
+};
+
+/**
+ * normalizeMaterialItem:
+ * WEEK 12 FIX: Menyamakan format objek materi dari backend PHP (snake_case: photo_uri, file_type, dll.)
+ * dan state lokal/AsyncStorage (camelCase: imageUri, fileType, dll.) agar gambar hasil scan/foto
+ * tidak pernah hilang saat refresh data atau pergantian tema.
+ */
+const normalizeMaterialItem = (m, existingLocal = null) => {
+  if (!m) return m;
+  const resolvedImageUri =
+    m.imageUri || m.photo_uri || existingLocal?.imageUri || existingLocal?.photo_uri || null;
+  const resolvedCourseName = m.courseName || m.course_name || existingLocal?.courseName || 'Mata Kuliah';
+  const resolvedMeetingNum = m.meetingNumber ?? m.meeting_number ?? existingLocal?.meetingNumber ?? 1;
+  const resolvedMeetingTopic = m.meetingTopic || m.meeting_topic || existingLocal?.meetingTopic || '';
+  const resolvedFileType = m.fileType || m.file_type || existingLocal?.fileType || (resolvedImageUri ? 'SCAN' : 'PDF');
+  const resolvedUserNotes = m.userNotes ?? m.user_notes ?? existingLocal?.userNotes ?? '';
+
+  return {
+    ...existingLocal,
+    ...m,
+    id: m.id ?? existingLocal?.id,
+    title: m.title || existingLocal?.title || 'Materi Kuliah',
+    courseId: m.courseId ?? m.course_id ?? existingLocal?.courseId ?? null,
+    courseName: resolvedCourseName,
+    meetingNumber: resolvedMeetingNum,
+    meetingTopic: resolvedMeetingTopic,
+    fileType: resolvedFileType,
+    fileName: m.fileName || m.file_name || existingLocal?.fileName || '',
+    fileSize: m.fileSize || m.file_size || existingLocal?.fileSize || '',
+    imageUri: resolvedImageUri,
+    photo_uri: resolvedImageUri,
+    isStudied: m.isStudied ?? Boolean(m.is_studied),
+    isScanned: m.isScanned ?? Boolean(m.is_scanned) ?? Boolean(resolvedImageUri),
+    userNotes: resolvedUserNotes,
+    dateAdded: m.dateAdded || (m.created_at ? String(m.created_at).split(' ')[0] : existingLocal?.dateAdded || ''),
+    summary:
+      m.summary ||
+      existingLocal?.summary ||
+      `Ringkasan materi ${m.title || ''} untuk mata kuliah ${resolvedCourseName} pertemuan ke-${resolvedMeetingNum}.`,
+    keyPoints:
+      m.keyPoints ||
+      existingLocal?.keyPoints || [
+        `Pembahasan utama: ${resolvedMeetingTopic || m.title || 'Materi Perkuliahan'}.`,
+        resolvedUserNotes ? `Catatan: ${resolvedUserNotes}` : 'Siap untuk dipelajari.',
+      ],
+    quiz: m.quiz || existingLocal?.quiz || [],
+  };
+};
+
+/**
+ * mergeServerAndLocalMaterials:
+ * Menggabungkan materi dari server dengan cache lokal agar imageUri foto scan
+ * serta materi scan offline-only tidak pernah terhapus saat sinkronisasi.
+ */
+const mergeServerAndLocalMaterials = (serverMaterials = [], currentMaterials = [], cachedMaterials = []) => {
+  const localMap = new Map();
+  [...cachedMaterials, ...currentMaterials].forEach((item) => {
+    if (item && item.id !== undefined && item.id !== null) {
+      localMap.set(String(item.id), item);
+    }
+  });
+
+  const normalizedServer = (serverMaterials || []).map((srv) =>
+    normalizeMaterialItem(srv, localMap.get(String(srv.id)) || null)
+  );
+  const serverIds = new Set(normalizedServer.map((item) => String(item.id)));
+
+  // Pertahankan materi scan lokal yang belum tersinkron ke server (id prefix 'scan_' atau 'mat_')
+  const localOnly = [...currentMaterials, ...cachedMaterials]
+    .filter((item) => {
+      if (!item || !item.id) return false;
+      const idStr = String(item.id);
+      return !serverIds.has(idStr) && (idStr.startsWith('scan_') || idStr.startsWith('mat_'));
+    })
+    .reduce((acc, item) => {
+      if (!acc.some((x) => String(x.id) === String(item.id))) {
+        acc.push(normalizeMaterialItem(item));
+      }
+      return acc;
+    }, []);
+
+  return [...localOnly, ...normalizedServer];
 };
 
 /**
@@ -689,75 +1035,84 @@ const INITIAL_NOTIFICATIONS = [
 // =================================================================
 
 // Reusable Header Component with Safe Status Bar Handling (Anggota 1)
-const AppHeader = ({ title, subtitle, onOpenNotif, unreadCount, onOpenScheduleUpload }) => (
-  <View style={styles.headerContainer}>
-    <View style={styles.headerTextGroup}>
-      <Text style={styles.headerSubtitle} numberOfLines={1}>
-        {subtitle || 'Halo Mahasiswa! 👋'}
-      </Text>
-      <Text style={styles.headerTitle} numberOfLines={1}>
-        {title || 'StudyMate'}
-      </Text>
-    </View>
-    <View style={styles.headerActions}>
-      {onOpenScheduleUpload && (
+const AppHeader = ({ title, subtitle, onOpenNotif, unreadCount, onOpenScheduleUpload }) => {
+  const { themeColors: COLORS, styles } = useStudyMate();
+  return (
+    <View style={styles.headerContainer}>
+      <View style={styles.headerTextGroup}>
+        <Text style={styles.headerSubtitle} numberOfLines={1}>
+          {subtitle || 'Halo Mahasiswa! 👋'}
+        </Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {title || 'StudyMate'}
+        </Text>
+      </View>
+      <View style={styles.headerActions}>
+        {onOpenScheduleUpload && (
+          <TouchableOpacity
+            style={styles.headerIconButton}
+            onPress={onOpenScheduleUpload}
+            accessibilityLabel="Unggah Jadwal Kuliah"
+            activeOpacity={0.7}
+          >
+            <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={styles.headerIconButton}
-          onPress={onOpenScheduleUpload}
-          accessibilityLabel="Unggah Jadwal Kuliah"
+          onPress={onOpenNotif}
+          accessibilityLabel="Pusat Notifikasi"
           activeOpacity={0.7}
         >
-          <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
+          <Ionicons name="notifications-outline" size={20} color={COLORS.textPrimary} />
+          {unreadCount > 0 && (
+            <View style={styles.headerBadge}>
+              <Text style={styles.headerBadgeText}>{unreadCount}</Text>
+            </View>
+          )}
         </TouchableOpacity>
-      )}
-      <TouchableOpacity
-        style={styles.headerIconButton}
-        onPress={onOpenNotif}
-        accessibilityLabel="Pusat Notifikasi"
-        activeOpacity={0.7}
-      >
-        <Ionicons name="notifications-outline" size={20} color={COLORS.textPrimary} />
-        {unreadCount > 0 && (
-          <View style={styles.headerBadge}>
-            <Text style={styles.headerBadgeText}>{unreadCount}</Text>
-          </View>
-        )}
-      </TouchableOpacity>
+      </View>
     </View>
-  </View>
-);
+  );
+};
 
 // Reusable Badge Chip
-const Badge = ({ label, color, bg, icon }) => (
-  <View style={[styles.badgeContainer, { backgroundColor: bg || COLORS.primaryLight }]}>
-    {icon && <Ionicons name={icon} size={11} color={color || COLORS.primary} style={{ marginRight: 4 }} />}
-    <Text style={[styles.badgeText, { color: color || COLORS.primary }]} numberOfLines={1}>
-      {label}
-    </Text>
-  </View>
-);
+const Badge = ({ label, color, bg, icon }) => {
+  const { themeColors: COLORS, styles } = useStudyMate();
+  return (
+    <View style={[styles.badgeContainer, { backgroundColor: bg || COLORS.primaryLight }]}>
+      {icon && <Ionicons name={icon} size={11} color={color || COLORS.primary} style={{ marginRight: 4 }} />}
+      <Text style={[styles.badgeText, { color: color || COLORS.primary }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+};
 
 // Dynamic Stat Card for Dashboard (Anggota 1)
-const StatCard = ({ title, value, subtitle, icon, iconColor, bgColor, cardWidth }) => (
-  <View style={[styles.statCard, { width: cardWidth, borderLeftColor: iconColor, borderLeftWidth: 4 }]}>
-    <View style={[styles.statIconBox, { backgroundColor: bgColor }]}>
-      <Ionicons name={icon} size={20} color={iconColor} />
-    </View>
-    <View style={styles.statContentCol}>
-      <Text style={styles.statValue} numberOfLines={1}>
-        {value}
-      </Text>
-      <Text style={styles.statTitle} numberOfLines={1}>
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text style={styles.statSubtitle} numberOfLines={1}>
-          {subtitle}
+const StatCard = ({ title, value, subtitle, icon, iconColor, bgColor, cardWidth }) => {
+  const { styles } = useStudyMate();
+  return (
+    <View style={[styles.statCard, { width: cardWidth, borderLeftColor: iconColor, borderLeftWidth: 4 }]}>
+      <View style={[styles.statIconBox, { backgroundColor: bgColor }]}>
+        <Ionicons name={icon} size={20} color={iconColor} />
+      </View>
+      <View style={styles.statContentCol}>
+        <Text style={styles.statValue} numberOfLines={1}>
+          {value}
         </Text>
-      ) : null}
+        <Text style={styles.statTitle} numberOfLines={1}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={styles.statSubtitle} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
     </View>
-  </View>
-);
+  );
+};
 
 // Material Card Component (Anggota 2 & Week 7 Upgrade)
 const MaterialCard = ({
@@ -769,10 +1124,12 @@ const MaterialCard = ({
   onDelete,
   onPreviewImage,
 }) => {
+  const { themeColors: COLORS, styles } = useStudyMate();
+  const resolvedImageUri = material?.imageUri || material?.photo_uri || null;
   const getFileBadge = (type) => {
     switch (type) {
       case 'SCAN':
-        return { color: '#7C3AED', bg: '#EDE9FE', icon: 'camera' };
+        return { color: COLORS.violet, bg: COLORS.violetLight, icon: 'camera' };
       case 'PDF':
         return { color: COLORS.rose, bg: COLORS.roseLight, icon: 'document-text' };
       case 'PPT':
@@ -835,14 +1192,15 @@ const MaterialCard = ({
       </TouchableOpacity>
 
       {/* WEEK 7 – Smart Material Scanner: Thumbnail Preview for Scanned Photos */}
-      {material.imageUri && (
+      {resolvedImageUri && (
         <TouchableOpacity
           style={styles.materialPhotoThumbBox}
           onPress={() => (onPreviewImage ? onPreviewImage(material) : onPress(material))}
           activeOpacity={0.85}
         >
           <Image
-            source={{ uri: material.imageUri }}
+            key={`${material.id}_${resolvedImageUri}`}
+            source={{ uri: resolvedImageUri }}
             style={styles.materialPhotoThumbImage}
             resizeMode="cover"
           />
@@ -862,13 +1220,13 @@ const MaterialCard = ({
       {/* Action Footer */}
       <View style={styles.materialCardFooter}>
         {/* WEEK 7: Buka Foto Button jika ada foto scan */}
-        {material.imageUri && (
+        {resolvedImageUri && (
           <TouchableOpacity
             style={styles.actionPillScan}
             onPress={() => onPreviewImage && onPreviewImage(material)}
             activeOpacity={0.7}
           >
-            <Ionicons name="image-outline" size={13} color="#7C3AED" />
+            <Ionicons name="image-outline" size={13} color={COLORS.violet} />
             <Text style={styles.actionPillScanText}>Lihat Foto</Text>
           </TouchableOpacity>
         )}
@@ -878,7 +1236,7 @@ const MaterialCard = ({
           onPress={() => onOpenAi(material)}
           activeOpacity={0.7}
         >
-          <Ionicons name="sparkles" size={13} color="#7C3AED" />
+          <Ionicons name="sparkles" size={13} color={COLORS.violet} />
           <Text style={styles.actionPillAiText}>StudyMate AI</Text>
         </TouchableOpacity>
 
@@ -912,6 +1270,7 @@ const MaterialCard = ({
 
 // Course Card Component (Anggota 2)
 const CourseCard = ({ course, materialCount, studiedCount, onPress }) => {
+  const { styles } = useStudyMate();
   const progressPercent =
     materialCount > 0 ? Math.round((studiedCount / materialCount) * 100) : 0;
 
@@ -968,77 +1327,80 @@ const CourseCard = ({ course, materialCount, studiedCount, onPress }) => {
 };
 
 // Task Item Component (Anggota 2)
-const TaskItem = ({ task, onToggle, onDelete }) => (
-  <View style={[styles.taskItemCard, task.completed && styles.taskItemCardCompleted]}>
-    <TouchableOpacity
-      style={styles.taskCheckboxTouch}
-      onPress={() => onToggle(task.id)}
-      accessibilityLabel="Selesaikan Tugas"
-      activeOpacity={0.7}
-    >
-      <Ionicons
-        name={task.completed ? 'checkmark-circle' : 'square-outline'}
-        size={24}
-        color={task.completed ? COLORS.emerald : COLORS.textMuted}
-      />
-    </TouchableOpacity>
-
-    <View style={styles.taskDetailsCol}>
-      <Text
-        style={[
-          styles.taskTitle,
-          task.completed && styles.taskTitleCompleted,
-        ]}
-        numberOfLines={2}
+const TaskItem = ({ task, onToggle, onDelete }) => {
+  const { themeColors: COLORS, styles } = useStudyMate();
+  return (
+    <View style={[styles.taskItemCard, task.completed && styles.taskItemCardCompleted]}>
+      <TouchableOpacity
+        style={styles.taskCheckboxTouch}
+        onPress={() => onToggle(task.id)}
+        accessibilityLabel="Selesaikan Tugas"
+        activeOpacity={0.7}
       >
-        {task.title}
-      </Text>
-      <Text style={styles.taskCourseSubtitle} numberOfLines={1}>
-        {task.courseName}
-      </Text>
-      {task.description ? (
-        <Text style={styles.taskDescText} numberOfLines={1}>
-          {task.description}
+        <Ionicons
+          name={task.completed ? 'checkmark-circle' : 'square-outline'}
+          size={24}
+          color={task.completed ? COLORS.emerald : COLORS.textMuted}
+        />
+      </TouchableOpacity>
+
+      <View style={styles.taskDetailsCol}>
+        <Text
+          style={[
+            styles.taskTitle,
+            task.completed && styles.taskTitleCompleted,
+          ]}
+          numberOfLines={2}
+        >
+          {task.title}
         </Text>
-      ) : null}
+        <Text style={styles.taskCourseSubtitle} numberOfLines={1}>
+          {task.courseName}
+        </Text>
+        {task.description ? (
+          <Text style={styles.taskDescText} numberOfLines={1}>
+            {task.description}
+          </Text>
+        ) : null}
 
-      <View style={styles.taskMetaRow}>
-        <Badge
-          label={`Deadline: ${task.deadline}`}
-          color={task.completed ? COLORS.textMuted : COLORS.rose}
-          bg={task.completed ? COLORS.inputBackground : COLORS.roseLight}
-          icon="calendar-outline"
-        />
-        <Badge
-          label={`Prioritas: ${task.priority}`}
-          color={
-            task.priority === 'Tinggi'
-              ? COLORS.rose
-              : task.priority === 'Sedang'
-                ? COLORS.amber
-                : COLORS.emerald
-          }
-          bg={
-            task.priority === 'Tinggi'
-              ? COLORS.roseLight
-              : task.priority === 'Sedang'
-                ? COLORS.amberLight
-                : COLORS.emeraldLight
-          }
-        />
+        <View style={styles.taskMetaRow}>
+          <Badge
+            label={`Deadline: ${task.deadline}`}
+            color={task.completed ? COLORS.textMuted : COLORS.rose}
+            bg={task.completed ? COLORS.inputBackground : COLORS.roseLight}
+            icon="calendar-outline"
+          />
+          <Badge
+            label={`Prioritas: ${task.priority}`}
+            color={
+              task.priority === 'Tinggi'
+                ? COLORS.rose
+                : task.priority === 'Sedang'
+                  ? COLORS.amber
+                  : COLORS.emerald
+            }
+            bg={
+              task.priority === 'Tinggi'
+                ? COLORS.roseLight
+                : task.priority === 'Sedang'
+                  ? COLORS.amberLight
+                  : COLORS.emeraldLight
+            }
+          />
+        </View>
       </View>
-    </View>
 
-    <TouchableOpacity
-      style={styles.taskDeleteTouch}
-      onPress={() => onDelete(task.id)}
-      accessibilityLabel="Hapus Tugas"
-      activeOpacity={0.7}
-    >
-      <Ionicons name="trash-outline" size={18} color={COLORS.textMuted} />
-    </TouchableOpacity>
-  </View>
-);
+      <TouchableOpacity
+        style={styles.taskDeleteTouch}
+        onPress={() => onDelete(task.id)}
+        accessibilityLabel="Hapus Tugas"
+        activeOpacity={0.7}
+      >
+        <Ionicons name="trash-outline" size={18} color={COLORS.textMuted} />
+      </TouchableOpacity>
+    </View>
+  );
+};
 
 // =================================================================
 // WEEK 6 – ANGGOTA 2: UI STATE COMPONENTS (Loading, Success, Error, Empty, Offline)
@@ -1050,6 +1412,7 @@ const TaskItem = ({ task, onToggle, onDelete }) => (
  * atau server XAMPP tidak dapat dijangkau. Menyediakan tombol "Coba Lagi".
  */
 const OfflineBanner = ({ isOffline, onRetry, isRetrying }) => {
+  const { styles } = useStudyMate();
   if (!isOffline) return null;
   return (
     <View style={styles.offlineBannerContainer}>
@@ -1083,59 +1446,68 @@ const OfflineBanner = ({ isOffline, onRetry, isRetrying }) => {
  * Kondisi UI Error ketika request gagal, menampilkan pesan ramah pengguna
  * dan tombol "Coba Lagi" (Retry) untuk mengulang pengambilan data.
  */
-const ApiErrorCard = ({ title = 'Gagal Memuat Data', message, onRetry, isRetrying }) => (
-  <View style={styles.apiErrorCardContainer}>
-    <View style={styles.apiErrorIconCircle}>
-      <Ionicons name="alert-circle-outline" size={32} color={COLORS.rose} />
+const ApiErrorCard = ({ title = 'Gagal Memuat Data', message, onRetry, isRetrying }) => {
+  const { themeColors: COLORS, styles } = useStudyMate();
+  return (
+    <View style={styles.apiErrorCardContainer}>
+      <View style={styles.apiErrorIconCircle}>
+        <Ionicons name="alert-circle-outline" size={32} color={COLORS.rose} />
+      </View>
+      <Text style={styles.apiErrorTitle}>{title}</Text>
+      <Text style={styles.apiErrorMessage}>{message}</Text>
+      {onRetry && (
+        <TouchableOpacity
+          style={styles.apiErrorRetryButton}
+          onPress={onRetry}
+          disabled={isRetrying}
+          activeOpacity={0.8}
+        >
+          {isRetrying ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <>
+              <Ionicons name="refresh-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+              <Text style={styles.apiErrorRetryText}>Coba Lagi</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      )}
     </View>
-    <Text style={styles.apiErrorTitle}>{title}</Text>
-    <Text style={styles.apiErrorMessage}>{message}</Text>
-    {onRetry && (
-      <TouchableOpacity
-        style={styles.apiErrorRetryButton}
-        onPress={onRetry}
-        disabled={isRetrying}
-        activeOpacity={0.8}
-      >
-        {isRetrying ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
-        ) : (
-          <>
-            <Ionicons name="refresh-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-            <Text style={styles.apiErrorRetryText}>Coba Lagi</Text>
-          </>
-        )}
-      </TouchableOpacity>
-    )}
-  </View>
-);
+  );
+};
 
 /**
  * InlineLoadingIndicator:
  * Kondisi UI Loading saat aplikasi sedang memproses atau mengambil data.
  */
-const InlineLoadingIndicator = ({ message = 'Memuat data perkuliahan...' }) => (
-  <View style={styles.inlineLoadingContainer}>
-    <ActivityIndicator size="small" color={COLORS.primary} />
-    <Text style={styles.inlineLoadingText}>{message}</Text>
-  </View>
-);
+const InlineLoadingIndicator = ({ message = 'Memuat data perkuliahan...' }) => {
+  const { themeColors: COLORS, styles } = useStudyMate();
+  return (
+    <View style={styles.inlineLoadingContainer}>
+      <ActivityIndicator size="small" color={COLORS.primary} />
+      <Text style={styles.inlineLoadingText}>{message}</Text>
+    </View>
+  );
+};
 
 // Empty State View (Kondisi UI Empty: data kosong tetapi request berhasil)
-const EmptyState = ({ title, subtitle, icon, actionText, onAction }) => (
-  <View style={styles.emptyContainer}>
-    <View style={styles.emptyIconCircle}>
-      <Ionicons name={icon || 'folder-open-outline'} size={36} color={COLORS.primary} />
+const EmptyState = ({ title, subtitle, icon, actionText, onAction }) => {
+  const { themeColors: COLORS, styles } = useStudyMate();
+  return (
+    <View style={styles.emptyContainer}>
+      <View style={styles.emptyIconCircle}>
+        <Ionicons name={icon || 'folder-open-outline'} size={36} color={COLORS.primary} />
+      </View>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptySubtitle}>{subtitle}</Text>
+      {actionText && (
+        <TouchableOpacity style={styles.emptyActionButton} onPress={onAction} activeOpacity={0.8}>
+          <Text style={styles.emptyActionText}>{actionText}</Text>
+        </TouchableOpacity>
+      )}
     </View>
-    <Text style={styles.emptyTitle}>{title}</Text>
-    <Text style={styles.emptySubtitle}>{subtitle}</Text>
-    {actionText && (
-      <TouchableOpacity style={styles.emptyActionButton} onPress={onAction} activeOpacity={0.8}>
-        <Text style={styles.emptyActionText}>{actionText}</Text>
-      </TouchableOpacity>
-    )}
-  </View>
-);
+  );
+};
 
 // =================================================================
 // WEEK 10 – LocationScreen: Komponen React proper (bukan render func)
@@ -1170,6 +1542,7 @@ function LocationScreen({
   onStartLocationWatch,
   onStopLocationWatch,
 }) {
+  const { themeColors: COLORS, styles } = useStudyMate();
   // ── useRef untuk MapView (sah di dalam komponen React) ────────
   const mapRef = useRef(null);
 
@@ -1621,9 +1994,9 @@ function LocationScreen({
       </View>
 
       {/* ── BATTERY OPTIMIZATION INFO ─────────────────── */}
-      <View style={[styles.locSectionCard, { backgroundColor: COLORS.primaryLight, borderColor: '#C7D2FE' }]}>
+      <View style={[styles.locSectionCard, { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primaryBorder }]}>
         <View style={styles.locSectionHeader}>
-          <View style={[styles.locSectionIconCircle, { backgroundColor: '#E0E7FF' }]}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.card }]}>
             <Ionicons name="battery-charging" size={18} color={COLORS.primary} />
           </View>
           <Text style={[styles.locSectionTitle, { color: COLORS.primaryDark }]}>Optimasi Baterai</Text>
@@ -1646,6 +2019,43 @@ function StudyMateApp() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
+  // =================================================================
+  // WEEK 12 – GLOBAL STATE, PERSISTENCE & APP LIFECYCLE
+  // Satu sumber kebenaran (Context API) untuk user, auth, theme, & AppState
+  // =================================================================
+  const {
+    user,
+    updateUserProfile,
+    clearUserSession,
+    isAuthenticated,
+    setIsAuthenticated,
+    themeMode,
+    isDarkMode,
+    themeColors: COLORS,
+    styles,
+    setThemeMode,
+    toggleTheme,
+    isHydrated,
+    appState,
+    lastBackgroundAt,
+    setLastActiveRefreshAt,
+  } = useStudyMate();
+
+  // Single Source of Truth aliases (menghindari duplikasi state user antarhalaman)
+  const apiUser = user?.id ? user : null;
+  const userProfile = user;
+  const setApiUser = useCallback(
+    (nextOrUpdater) => {
+      if (nextOrUpdater === null) {
+        clearUserSession();
+      } else {
+        updateUserProfile(nextOrUpdater);
+      }
+    },
+    [clearUserSession, updateUserProfile]
+  );
+  const setUserProfile = updateUserProfile;
+
   // Responsive flags
   const isSmallScreen = width < 360;
   const isTabletOrLandscape = width > 600;
@@ -1666,14 +2076,10 @@ function StudyMateApp() {
   const [currentTab, setCurrentTab] = useState('Home');
 
   // =================================================================
-  // SPRINT 04 – ANGGOTA 2: Authentication State
+  // SPRINT 04 – ANGGOTA 2: Authentication UI State (Local)
   // authScreen: 'login' | 'register'
-  // isAuthenticated: apakah user sudah login via REST API
-  // apiUser: data user dari backend (id, name, email)
   // =================================================================
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authScreen, setAuthScreen] = useState('login');
-  const [apiUser, setApiUser] = useState(null);
 
   // =================================================================
   // WEEK 8 – ANGGOTA 3: Profile Management States
@@ -1724,15 +2130,6 @@ function StudyMateApp() {
   const [materials, setMaterials] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [userProfile, setUserProfile] = useState({
-    name: 'Ahmad Faiz Pratama',
-    nim: '2201010199',
-    major: '',
-    campus: '',
-    university: '',
-    semester: null,
-    studyStreakDays: 14,
-  });
 
   // Loading & Filter States
   const [isLoading, setIsLoading] = useState(true);
@@ -1866,6 +2263,44 @@ function StudyMateApp() {
       unsubscribe();
     };
   }, []);
+
+  // =================================================================
+  // WEEK 12 – ANGGOTA 3: App Lifecycle Reaction (AppState)
+  // Menangani transisi Active / Inactive / Background:
+  // - Saat masuk background: simpan preferensi lokal agar aman dari terminasi OS
+  // - Saat kembali ke active: perbarui izin notifikasi & sinkronkan data jika perlu
+  // =================================================================
+  const prevAppStateRef = useRef(appState);
+  useEffect(() => {
+    const prevState = prevAppStateRef.current;
+    prevAppStateRef.current = appState;
+
+    if (prevState === appState) return;
+
+    if (appState === 'background' || appState === 'inactive') {
+      if (isAuthenticated && user?.id) {
+        persistData(STORAGE_KEYS.SETTINGS, settings);
+      }
+      return;
+    }
+
+    if ((prevState === 'background' || prevState === 'inactive') && appState === 'active') {
+      if (isAuthenticated && user?.id) {
+        // Perbarui status izin notifikasi (jika user mengubahnya di Pengaturan HP)
+        Notifications.getPermissionsAsync()
+          .then(({ status }) => setPushNotifPermStatus(status))
+          .catch(() => { });
+
+        // Refresh data dari backend jika kembali dari background (> 5 detik) dan online
+        const awayMs = lastBackgroundAt ? Date.now() - lastBackgroundAt : 0;
+        if (prevState === 'background' && awayMs >= 5000) {
+          handleLoadProfile();
+          handleRefreshHome();
+          setLastActiveRefreshAt(new Date().toLocaleTimeString('id-ID'));
+        }
+      }
+    }
+  }, [appState, isAuthenticated, user?.id, lastBackgroundAt]);
 
   /**
    * checkServerConnectivity:
@@ -2055,16 +2490,21 @@ function StudyMateApp() {
         }
       }
 
-      // 6. Proses hasil materials
+      // 6. Proses hasil materials (WEEK 12 FIX: normalize photo_uri -> imageUri & merge local scans)
+      const cachedRaw = await AsyncStorage.getItem(userKeys.MATERIALS);
+      const cachedList = cachedRaw ? JSON.parse(cachedRaw) : [];
       if (materialsRes.status === 'fulfilled' && materialsRes.value.ok && materialsRes.value.data?.materials) {
-        const apiMaterials = materialsRes.value.data.materials;
-        setMaterials(apiMaterials);
+        const mergedMaterials = mergeServerAndLocalMaterials(
+          materialsRes.value.data.materials,
+          materials,
+          cachedList
+        );
+        setMaterials(mergedMaterials);
         setMaterialsError(null);
-        await AsyncStorage.setItem(userKeys.MATERIALS, JSON.stringify(apiMaterials));
+        await AsyncStorage.setItem(userKeys.MATERIALS, JSON.stringify(mergedMaterials));
       } else {
-        const cached = await AsyncStorage.getItem(userKeys.MATERIALS);
-        if (cached) {
-          setMaterials(JSON.parse(cached));
+        if (cachedList.length > 0) {
+          setMaterials(cachedList.map((m) => normalizeMaterialItem(m)));
         } else {
           setMaterials([]); // Akun baru: kosong
         }
@@ -2128,19 +2568,25 @@ function StudyMateApp() {
     const userKeys = uid ? getUserStorageKeys(uid) : STORAGE_KEYS;
 
     try {
+      const storedRaw = await AsyncStorage.getItem(userKeys.MATERIALS);
+      const cachedList = storedRaw ? JSON.parse(storedRaw) : [];
       const result = await requestApi('/materials/index.php', { method: 'GET', requiresAuth: true });
       if (result.ok && result.data?.materials) {
-        setMaterials(result.data.materials);
+        const mergedMaterials = mergeServerAndLocalMaterials(
+          result.data.materials,
+          materials,
+          cachedList
+        );
+        setMaterials(mergedMaterials);
         setMaterialsError(null);
-        await AsyncStorage.setItem(userKeys.MATERIALS, JSON.stringify(result.data.materials));
+        await AsyncStorage.setItem(userKeys.MATERIALS, JSON.stringify(mergedMaterials));
       } else {
-        const stored = await AsyncStorage.getItem(userKeys.MATERIALS);
-        if (stored) setMaterials(JSON.parse(stored));
+        if (cachedList.length > 0) setMaterials(cachedList.map((m) => normalizeMaterialItem(m)));
         setMaterialsError(result.error || 'Gagal memuat materi dari server.');
       }
     } catch (e) {
       const stored = await AsyncStorage.getItem(userKeys.MATERIALS);
-      if (stored) setMaterials(JSON.parse(stored));
+      if (stored) setMaterials(JSON.parse(stored).map((m) => normalizeMaterialItem(m)));
       setMaterialsError('Gagal memuat katalog materi: ' + e.message);
     } finally {
       setMaterialsLoading(false);
@@ -2490,6 +2936,152 @@ function StudyMateApp() {
     setIsPushTokenRegistered(false);
   };
 
+  /**
+   * handleSendTestNotification:
+   * WEEK 11 – ANGGOTA 2: Mengirim push notification melalui backend
+   * untuk menguji fitur notifikasi end-to-end.
+   */
+  const handleSendTestNotification = async () => {
+    if (!isAuthenticated) return;
+
+    try {
+      const result = await requestApi('/notifications/send.php', {
+        method: 'POST',
+        body: {
+          title: '📚 StudyMate Reminder',
+          body: `Hai ${apiUser?.name || 'Mahasiswa'}! Jangan lupa pelajari materi untuk kuliah besok.`,
+          data: {
+            type: 'study_reminder',
+            destination: 'Materials',
+            timestamp: new Date().toISOString(),
+          },
+        },
+        requiresAuth: true,
+      });
+
+      if (result.ok && result.data?.success) {
+        Alert.alert('Notifikasi Terkirim! ✅', 'Push notification berhasil dikirim melalui Expo Push Service.');
+      } else {
+        Alert.alert('Gagal', result.data?.message || 'Tidak dapat mengirim notifikasi.');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Gagal menghubungi server: ' + error.message);
+    }
+  };
+
+  // =================================================================
+  // WEEK 11 – ANGGOTA 3: Notification Listeners useEffect
+  // Setup listener untuk notifikasi foreground dan response (tap).
+  // Harus unconditional di top-level, tidak di dalam conditional.
+  // =================================================================
+  useEffect(() => {
+    // Listener 1: Notifikasi diterima saat aplikasi di foreground
+    notificationListenerRef.current = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        console.log('[Push] Notifikasi diterima (foreground):', notification.request.content.title);
+        setLastPushNotification(notification);
+
+        // Tambahkan ke in-app notifications list
+        const content = notification.request.content;
+        const newNotif = {
+          id: `push_${Date.now()}`,
+          title: content.title || 'Notifikasi StudyMate',
+          message: content.body || '',
+          time: 'Baru saja',
+          read: false,
+          type: content.data?.type || 'push',
+        };
+        setNotifications((prev) => [newNotif, ...prev]);
+      }
+    );
+
+    // Listener 2: Pengguna mengetuk notifikasi (dari background/terminated)
+    notificationResponseRef.current = Notifications.addNotificationResponseReceivedListener(
+      (response) => {
+        const data = response.notification.request.content.data || {};
+        console.log('[Push] Notifikasi di-tap, data:', JSON.stringify(data));
+
+        // Navigasi berdasarkan tipe notifikasi
+        const destination = data.destination || data.type || '';
+        switch (destination.toLowerCase()) {
+          case 'tasks':
+          case 'task_reminder':
+            setCurrentTab('Tasks');
+            break;
+          case 'materials':
+          case 'material_announcement':
+          case 'study_reminder':
+            setCurrentTab('Materials');
+            break;
+          case 'schedule':
+          case 'schedule_reminder':
+            setCurrentTab('Schedule');
+            break;
+          case 'courses':
+            setCurrentTab('Courses');
+            break;
+          case 'location':
+            setCurrentTab('Location');
+            break;
+          default:
+            setCurrentTab('Home');
+            break;
+        }
+      }
+    );
+
+    // Cek apakah ada notifikasi yang membuka aplikasi (dari terminated state)
+    const handleInitialNotification = async () => {
+      try {
+        const response = typeof Notifications.getLastNotificationResponse === 'function'
+          ? Notifications.getLastNotificationResponse()
+          : await Notifications.getLastNotificationResponseAsync();
+        if (response) {
+          const data = response.notification?.request?.content?.data || {};
+          console.log('[Push] Aplikasi dibuka dari notifikasi (terminated):', JSON.stringify(data));
+          const destination = String(data.destination || data.type || '').toLowerCase();
+          if (destination) {
+            switch (destination) {
+              case 'tasks':
+              case 'task_reminder':
+                setCurrentTab('Tasks');
+                break;
+              case 'materials':
+              case 'material_announcement':
+              case 'study_reminder':
+                setCurrentTab('Materials');
+                break;
+              case 'schedule':
+              case 'schedule_reminder':
+                setCurrentTab('Schedule');
+                break;
+              case 'courses':
+                setCurrentTab('Courses');
+                break;
+              case 'location':
+                setCurrentTab('Location');
+                break;
+              default:
+                break;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[Push] Gagal membaca initial notification response:', err?.message);
+      }
+    };
+    handleInitialNotification();
+
+    return () => {
+      if (notificationListenerRef.current && typeof notificationListenerRef.current.remove === 'function') {
+        notificationListenerRef.current.remove();
+      }
+      if (notificationResponseRef.current && typeof notificationResponseRef.current.remove === 'function') {
+        notificationResponseRef.current.remove();
+      }
+    };
+  }, []);
+
   // =================================================================
   // WEEK 11 – ANGGOTA 1: Auto-register push token setelah login
   // =================================================================
@@ -2712,15 +3304,11 @@ function StudyMateApp() {
             setTasks([]);
             setNotifications([]);
             setProfileAvatarUri(null);
-            setUserProfile({
-              name: '',
-              email: '',
-              nim: '',
-              major: '',
-              campus: '',
-              university: '',
-              semester: null,
-              studyStreakDays: 0,
+            setSettings({
+              notifyBeforeClass: true,
+              notifyDeadlines: true,
+              autoSummarizeAi: true,
+              shakeToRefresh: true,
             });
             // WEEK 10: Reset location state on logout
             setCurrentLocation(null);
@@ -2741,9 +3329,8 @@ function StudyMateApp() {
             setPushRegistrationError(null);
             setLastPushNotification(null);
 
-            // Bersihkan seluruh state sesi
-            setApiUser(null);
-            setIsAuthenticated(false);
+            // WEEK 12: Reset Global User & Auth Session (Single Source of Truth)
+            clearUserSession();
             setAuthScreen('login');
             setAuthEmail('');
             setAuthPassword('');
@@ -3136,6 +3723,7 @@ function StudyMateApp() {
         fileName: `Scan_${courseObj?.code || 'MAT'}_P${scannedData.meetingNumber}.jpg`,
         fileSize: '1.4 MB (Foto Kamera)',
         imageUri: persistentUri,
+        photo_uri: persistentUri,
         isScanned: true,
         dateAdded: new Date().toISOString().split('T')[0],
         isStudied: false,
@@ -3477,7 +4065,7 @@ function StudyMateApp() {
 
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
-        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor={COLORS.background} />
         <ScrollView
           contentContainerStyle={{
             flexGrow: 1,
@@ -4636,6 +5224,104 @@ function StudyMateApp() {
         />
       )}
 
+      {/* WEEK 12 – ANGGOTA 2: Tema Tampilan (Light Mode & Dark Mode) */}
+      <Text style={[styles.sectionTitle, { marginTop: 22, marginBottom: 10 }]}>
+        Tema Tampilan 🎨
+      </Text>
+
+      <View style={styles.settingsContainer}>
+        <View style={styles.settingRow}>
+          <View style={{ flex: 1, marginRight: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons
+                name={isDarkMode ? 'moon' : 'sunny'}
+                size={17}
+                color={isDarkMode ? COLORS.amber : COLORS.primary}
+              />
+              <Text style={styles.settingLabel}>Mode Gelap (Dark Mode)</Text>
+            </View>
+            <Text style={styles.settingDesc}>
+              {isDarkMode
+                ? 'Tema gelap aktif dan tersimpan otomatis.'
+                : 'Tema terang aktif dan tersimpan otomatis.'}
+            </Text>
+          </View>
+          <Switch
+            value={isDarkMode}
+            onValueChange={toggleTheme}
+            trackColor={{ false: '#CBD5E1', true: COLORS.primary }}
+          />
+        </View>
+
+        <View style={styles.settingDivider} />
+
+        <View style={{ flexDirection: 'row', gap: 10, paddingTop: 10 }}>
+          <TouchableOpacity
+            onPress={() => setThemeMode('light')}
+            activeOpacity={0.8}
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1.5,
+              borderColor: !isDarkMode ? COLORS.primary : COLORS.cardBorder,
+              backgroundColor: !isDarkMode ? COLORS.primaryLight : COLORS.inputBackground,
+            }}
+          >
+            <Ionicons
+              name="sunny-outline"
+              size={16}
+              color={!isDarkMode ? COLORS.primary : COLORS.textSecondary}
+            />
+            <Text
+              style={{
+                marginLeft: 6,
+                fontSize: 13,
+                fontWeight: '700',
+                color: !isDarkMode ? COLORS.primary : COLORS.textSecondary,
+              }}
+            >
+              Light Mode
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setThemeMode('dark')}
+            activeOpacity={0.8}
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1.5,
+              borderColor: isDarkMode ? COLORS.primary : COLORS.cardBorder,
+              backgroundColor: isDarkMode ? COLORS.primaryLight : COLORS.inputBackground,
+            }}
+          >
+            <Ionicons
+              name="moon-outline"
+              size={16}
+              color={isDarkMode ? COLORS.primary : COLORS.textSecondary}
+            />
+            <Text
+              style={{
+                marginLeft: 6,
+                fontSize: 13,
+                fontWeight: '700',
+                color: isDarkMode ? COLORS.primary : COLORS.textSecondary,
+              }}
+            >
+              Dark Mode
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       {/* Pengaturan Notifikasi */}
       <Text style={[styles.sectionTitle, { marginTop: 22, marginBottom: 10 }]}>
         Preferensi Notifikasi & AI ⚙️
@@ -4859,7 +5545,7 @@ function StudyMateApp() {
             paddingVertical: 14,
             marginTop: 20,
             borderWidth: 1,
-            borderColor: '#FECACA',
+            borderColor: COLORS.roseBorder,
           }}
           onPress={handleApiLogout}
           activeOpacity={0.8}
@@ -5724,7 +6410,7 @@ function StudyMateApp() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeAreaContainer}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor={COLORS.background} />
       <View style={styles.mainContentFlex}>
         {currentTab === 'Home' && renderHomeScreen()}
         {currentTab === 'Courses' && renderCoursesScreen()}
@@ -5950,6 +6636,7 @@ function EditProfileModal({
   onSave,
   isSaving,
 }) {
+  const { themeColors: COLORS, styles } = useStudyMate();
   const [name, setName] = useState('');
   const [university, setUniversity] = useState('');
   const [major, setMajor] = useState('');
@@ -6056,7 +6743,7 @@ function EditProfileModal({
 
           <View style={styles.editProfileFormGroup}>
             <Text style={styles.editProfileLabel}>Email Akun StudyMate</Text>
-            <View style={[styles.editProfileInput, { backgroundColor: '#F1F5F9', flexDirection: 'row', alignItems: 'center' }]}>
+            <View style={[styles.editProfileInput, { backgroundColor: COLORS.inputBackground, flexDirection: 'row', alignItems: 'center' }]}>
               <Ionicons name="lock-closed" size={16} color={COLORS.textMuted} style={{ marginRight: 8 }} />
               <Text style={{ color: COLORS.textSecondary, fontSize: 14 }}>{currentEmail || 'Akun Terdaftar'}</Text>
             </View>
@@ -6138,7 +6825,7 @@ function EditProfileModal({
                         paddingHorizontal: 16,
                         backgroundColor: semester === s ? COLORS.primaryLight : 'transparent',
                         borderBottomWidth: s < 14 ? 1 : 0,
-                        borderBottomColor: '#F1F5F9',
+                        borderBottomColor: COLORS.divider,
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -6203,6 +6890,7 @@ function EditProfileModal({
 
 // Form Modal Tambah / Edit Materi
 function MaterialFormModal({ visible, editingMaterial, courses, insets, onClose, onSave }) {
+  const { themeColors: COLORS, styles } = useStudyMate();
   const [title, setTitle] = useState('');
   const [courseId, setCourseId] = useState(courses[0]?.id || '');
   const [meetingNumber, setMeetingNumber] = useState('1');
@@ -6386,6 +7074,7 @@ function MaterialFormModal({ visible, editingMaterial, courses, insets, onClose,
 
 // Form Modal Tambah / Edit Tugas
 function TaskFormModal({ visible, editingTask, courses, insets, onClose, onSave }) {
+  const { themeColors: COLORS, styles } = useStudyMate();
   const [title, setTitle] = useState('');
   const [courseId, setCourseId] = useState(courses[0]?.id || '');
   const [deadline, setDeadline] = useState('2026-11-10');
@@ -6526,6 +7215,7 @@ function TaskFormModal({ visible, editingTask, courses, insets, onClose, onSave 
 
 // Form Modal Tambah / Edit Mata Kuliah
 function CourseFormModal({ visible, editingCourse, insets, onClose, onSave }) {
+  const { themeColors: COLORS, styles } = useStudyMate();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [lecturer, setLecturer] = useState('');
@@ -6683,20 +7373,11 @@ function CourseFormModal({ visible, editingCourse, insets, onClose, onSave }) {
 // WEEK 7 – ANGGOTA 1 & 2: SMART MATERIAL SCANNER CAMERA MODAL
 // =================================================================
 function SmartMaterialScannerModal({ visible, courses, insets, onClose, onSaveMaterial }) {
-  const [permission, requestPermission] = useCameraPermissions();
-  const cameraRef = useRef(null);
-
-  // Scanner Steps: 'CAMERA' | 'PREVIEW' | 'FORM'
-  const [step, setStep] = useState('CAMERA');
+  const { themeColors: COLORS, styles } = useStudyMate();
+  // Scanner Steps: 'LAUNCHING' | 'PREVIEW' | 'FORM'
+  const [step, setStep] = useState('LAUNCHING');
   const [capturedPhotoUri, setCapturedPhotoUri] = useState(null);
-  const [facing, setFacing] = useState('back');
-  const [torch, setTorch] = useState(false);
-  const [isTakingPicture, setIsTakingPicture] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-
-  // FIX: Track kamera siap – shutter hanya aktif setelah onCameraReady terpanggil
-  const [isCameraReady, setIsCameraReady] = useState(false);
-  const [cameraError, setCameraError] = useState(null);
 
   // Form Fields
   const [title, setTitle] = useState('');
@@ -6705,49 +7386,55 @@ function SmartMaterialScannerModal({ visible, courses, insets, onClose, onSaveMa
   const [meetingTopic, setMeetingTopic] = useState('');
   const [userNotes, setUserNotes] = useState('');
 
-  // Reset state saat modal dibuka
+  // Fungsi membuka kamera bawaan HP
+  const openSystemCamera = async () => {
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Izin Kamera Diperlukan',
+          'StudyMate memerlukan izin kamera untuk memotret papan tulis, slide, atau catatan kuliah.',
+          [{ text: 'OK', onPress: onClose }]
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+        allowsEditing: false,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setCapturedPhotoUri(result.assets[0].uri);
+        setStep('PREVIEW');
+      } else {
+        // Jika user menekan tombol back/batal di kamera HP
+        if (!capturedPhotoUri) {
+          onClose();
+        }
+      }
+    } catch (err) {
+      Alert.alert('Gagal Membuka Kamera', err.message || 'Terjadi kesalahan saat membuka kamera.');
+      onClose();
+    }
+  };
+
+  // Reset state & langsung luncurkan kamera saat modal dibuka
   useEffect(() => {
     if (visible) {
-      setStep('CAMERA');
+      setStep('LAUNCHING');
       setCapturedPhotoUri(null);
-      setFacing('back');
-      setTorch(false);
-      setIsTakingPicture(false);
       setIsSaving(false);
-      setIsCameraReady(false);
-      setCameraError(null);
       setTitle('');
       setCourseId(courses[0]?.id || '');
       setMeetingNumber('1');
       setMeetingTopic('');
       setUserNotes('');
-    }
-  }, [visible, courses]);
 
-  // Shutter action
-  const handleCapturePhoto = async () => {
-    if (!isCameraReady) {
-      Alert.alert('Kamera Belum Siap', 'Tunggu sebentar hingga kamera live viewfinder aktif.');
-      return;
+      openSystemCamera();
     }
-    if (cameraRef.current && !isTakingPicture) {
-      try {
-        setIsTakingPicture(true);
-        const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.85,
-          skipProcessing: false,
-        });
-        if (photo?.uri) {
-          setCapturedPhotoUri(photo.uri);
-          setStep('PREVIEW');
-        }
-      } catch (err) {
-        Alert.alert('Gagal Memotret', 'Terjadi masalah saat mengambil foto kamera: ' + err.message);
-      } finally {
-        setIsTakingPicture(false);
-      }
-    }
-  };
+  }, [visible]);
 
   // Submit action
   const handleSubmitForm = async () => {
@@ -6770,239 +7457,24 @@ function SmartMaterialScannerModal({ visible, courses, insets, onClose, onSaveMa
     }
   };
 
-  if (!visible) return null;
+  // Jangan tampilkan Modal kosong saat kamera bawaan HP sedang terbuka
+  if (!visible || step === 'LAUNCHING') return null;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: '#000000' }}>
         <StatusBar barStyle="light-content" backgroundColor="#000000" />
 
-        {/* 1. Permission Check */}
-        {!permission ? (
-          <View style={styles.cameraPermissionBox}>
-            <ActivityIndicator size="large" color={COLORS.primary} />
-            <Text style={{ color: '#FFFFFF', marginTop: 12, fontWeight: '600' }}>
-              Memeriksa izin akses kamera...
-            </Text>
-          </View>
-        ) : !permission.granted ? (
-          <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.cameraPermissionBox}>
-            <View style={styles.cameraPermissionIconWrap}>
-              <Ionicons
-                name={permission.canAskAgain === false ? 'camera-off-outline' : 'camera-outline'}
-                size={56}
-                color={permission.canAskAgain === false ? COLORS.error : COLORS.primary}
-              />
-            </View>
-            <Text style={styles.cameraPermissionTitle}>Izin Kamera Diperlukan</Text>
-            {permission.canAskAgain === false ? (
-              <>
-                <Text style={styles.cameraPermissionSubtitle}>
-                  Izin kamera telah ditolak secara permanen. Untuk menggunakan Smart Material Scanner,
-                  buka Pengaturan Android → Aplikasi → StudyMate → Izin → Kamera, lalu aktifkan izin kamera secara manual.
-                </Text>
-                <View style={[styles.cameraPermissionGrantBtn, { backgroundColor: COLORS.textSecondary }]}>
-                  <Ionicons name="settings-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.cameraPermissionGrantBtnText}>Buka Pengaturan Android</Text>
-                </View>
-              </>
-            ) : (
-              <>
-                <Text style={styles.cameraPermissionSubtitle}>
-                  StudyMate Smart Material Scanner memerlukan izin untuk mengakses kamera perangkat Anda.
-                  Kamera digunakan secara langsung untuk memotret papan tulis, slide materi kuliah dosen, atau catatan belajar.
-                </Text>
-                <TouchableOpacity
-                  style={styles.cameraPermissionGrantBtn}
-                  onPress={requestPermission}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="shield-checkmark" size={18} color="#FFFFFF" />
-                  <Text style={styles.cameraPermissionGrantBtnText}>Berikan Izin Kamera</Text>
-                </TouchableOpacity>
-              </>
-            )}
-            <TouchableOpacity
-              style={styles.cameraPermissionBackBtn}
-              onPress={onClose}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.cameraPermissionBackBtnText}>Batal / Kembali ke Katalog Materi</Text>
-            </TouchableOpacity>
-          </SafeAreaView>
-        ) : step === 'CAMERA' ? (
-          /* 2. Step CAMERA: Live Viewfinder */
-          <View style={{ flex: 1 }}>
-            {/* CameraView – flash/torch dikendalikan via enableTorch (boolean), bukan prop flash */}
-            <CameraView
-              ref={cameraRef}
-              style={StyleSheet.absoluteFillObject}
-              facing={facing}
-              enableTorch={torch}
-              onCameraReady={() => {
-                setIsCameraReady(true);
-                setCameraError(null);
-              }}
-              onMountError={(error) => {
-                setCameraError(error?.message || 'Kamera gagal dimuat');
-                setIsCameraReady(false);
-              }}
-            />
-
-            {/* Loading overlay saat kamera belum siap */}
-            {!isCameraReady && !cameraError && (
-              <View
-                style={{
-                  ...StyleSheet.absoluteFillObject,
-                  backgroundColor: 'rgba(0,0,0,0.75)',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                }}
-              >
-                <ActivityIndicator size="large" color={COLORS.primary} />
-                <Text style={{ color: '#FFFFFF', marginTop: 12, fontWeight: '600', fontSize: 14 }}>
-                  Menyiapkan kamera...
-                </Text>
-              </View>
-            )}
-
-            {/* Error overlay jika kamera gagal mount */}
-            {cameraError && (
-              <View
-                style={{
-                  ...StyleSheet.absoluteFillObject,
-                  backgroundColor: '#0D0D0D',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  paddingHorizontal: 32,
-                }}
-              >
-                <Ionicons name="camera-off-outline" size={56} color={COLORS.rose} />
-                <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginTop: 16, textAlign: 'center' }}>
-                  Kamera Tidak Dapat Diaktifkan
-                </Text>
-                <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 8, textAlign: 'center' }}>
-                  {cameraError}
-                </Text>
-                <TouchableOpacity
-                  style={{
-                    backgroundColor: COLORS.primary,
-                    borderRadius: 12,
-                    paddingVertical: 12,
-                    paddingHorizontal: 24,
-                    marginTop: 24,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                  onPress={() => {
-                    setCameraError(null);
-                    setIsCameraReady(false);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="refresh" size={18} color="#FFFFFF" />
-                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Coba Lagi</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={{ marginTop: 16 }}
-                  onPress={onClose}
-                  activeOpacity={0.75}
-                >
-                  <Text style={{ color: '#94A3B8', fontSize: 13 }}>Kembali ke Katalog Materi</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {/* Top Toolbar */}
-            <SafeAreaView edges={['top']} style={styles.cameraLiveTopBar}>
-              <TouchableOpacity style={styles.cameraCircleBtn} onPress={onClose} activeOpacity={0.75}>
-                <Ionicons name="close" size={24} color="#FFFFFF" />
-              </TouchableOpacity>
-
-              <View style={styles.cameraLiveTitleBadge}>
-                <Ionicons name="scan" size={15} color="#FFFFFF" />
-                <Text style={styles.cameraLiveTitleText}>Smart Material Scanner</Text>
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <TouchableOpacity
-                  style={[styles.cameraCircleBtn, torch && { backgroundColor: COLORS.amber }]}
-                  onPress={() => setTorch(!torch)}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name={torch ? 'flash' : 'flash-off'} size={18} color="#FFFFFF" />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.cameraCircleBtn}
-                  onPress={() => {
-                    setIsCameraReady(false);
-                    setCameraError(null);
-                    setFacing(facing === 'back' ? 'front' : 'back');
-                  }}
-                  activeOpacity={0.75}
-                >
-                  <Ionicons name="camera-reverse-outline" size={20} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-            </SafeAreaView>
-
-            {/* Center Viewfinder Guide */}
-            <View style={styles.cameraViewfinderContainer} pointerEvents="none">
-              <View style={styles.cameraViewfinderFrame}>
-                <View style={[styles.cornerGuide, styles.cornerTL]} />
-                <View style={[styles.cornerGuide, styles.cornerTR]} />
-                <View style={[styles.cornerGuide, styles.cornerBL]} />
-                <View style={[styles.cornerGuide, styles.cornerBR]} />
-              </View>
-              <View style={styles.cameraGuideBadge}>
-                <Ionicons name="scan-outline" size={14} color="#FFFFFF" />
-                <Text style={styles.cameraGuideText}>
-                  Arahkan kamera ke papan tulis, slide, atau catatan
-                </Text>
-              </View>
-            </View>
-
-            {/* Bottom Shutter Controls */}
-            <SafeAreaView edges={['bottom']} style={styles.cameraLiveBottomBar}>
-              <View style={{ alignItems: 'center' }}>
-                <TouchableOpacity
-                  style={[
-                    styles.cameraShutterOuter,
-                    (!isCameraReady || isTakingPicture) && { opacity: 0.45 },
-                  ]}
-                  onPress={handleCapturePhoto}
-                  disabled={isTakingPicture || !isCameraReady}
-                  activeOpacity={0.7}
-                >
-                  {isTakingPicture ? (
-                    <ActivityIndicator size="small" color={COLORS.primary} />
-                  ) : (
-                    <View style={styles.cameraShutterInner} />
-                  )}
-                </TouchableOpacity>
-                <Text style={styles.cameraShutterHintText}>
-                  {isCameraReady ? 'Ketuk untuk Memotret' : 'Menyiapkan kamera...'}
-                </Text>
-              </View>
-            </SafeAreaView>
-          </View>
-        ) : step === 'PREVIEW' ? (
-          /* 3. Step PREVIEW: Photo Review with Retake and Use Photo */
+        {step === 'PREVIEW' ? (
+          /* Step PREVIEW: Photo Review with Retake and Use Photo */
           <View style={{ flex: 1, backgroundColor: '#090D16' }}>
             <SafeAreaView edges={['top']} style={styles.cameraPreviewTopBar}>
               <TouchableOpacity
                 style={styles.cameraCircleBtn}
-                onPress={() => {
-                  setCapturedPhotoUri(null);
-                  setIsCameraReady(false);
-                  setCameraError(null);
-                  setStep('CAMERA');
-                }}
+                onPress={onClose}
                 activeOpacity={0.75}
               >
-                <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color="#FFFFFF" />
               </TouchableOpacity>
               <Text style={styles.cameraPreviewTitle}>Preview Foto Materi</Text>
               <View style={{ width: 40 }} />
@@ -7020,8 +7492,8 @@ function SmartMaterialScannerModal({ visible, courses, insets, onClose, onSaveMa
               <TouchableOpacity
                 style={styles.cameraRetakeBtn}
                 onPress={() => {
-                  setCapturedPhotoUri(null);
-                  setStep('CAMERA');
+                  setStep('LAUNCHING');
+                  openSystemCamera();
                 }}
                 activeOpacity={0.8}
               >
@@ -7049,7 +7521,7 @@ function SmartMaterialScannerModal({ visible, courses, insets, onClose, onSaveMa
             </SafeAreaView>
           </View>
         ) : (
-          /* 4. Step FORM: Material Info Form */
+          /* Step FORM: Material Info Form */
           <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.cameraFormWrapper}>
             <View style={styles.cameraFormHeader}>
               <TouchableOpacity
@@ -7237,14 +7709,16 @@ function SmartMaterialScannerModal({ visible, courses, insets, onClose, onSaveMa
 // WEEK 7 – ANGGOTA 2: FULL-SCREEN SCANNED PHOTO VIEWER MODAL
 // =================================================================
 function PhotoViewerModal({ material, insets, onClose, onDelete }) {
-  if (!material || !material.imageUri) return null;
+  const { styles } = useStudyMate();
+  const photoUri = material?.imageUri || material?.photo_uri || null;
+  if (!material || !photoUri) return null;
 
   const handleShare = async () => {
     try {
       await Share.share({
         title: material.title,
         message: `Materi Kuliah StudyMate: ${material.title} (${material.courseName} - Pertemuan ${material.meetingNumber})`,
-        url: material.imageUri,
+        url: photoUri,
       });
     } catch { }
   };
@@ -7287,7 +7761,7 @@ function PhotoViewerModal({ material, insets, onClose, onDelete }) {
         {/* Image Full Center */}
         <View style={styles.photoViewerImageWrapper}>
           <Image
-            source={{ uri: material.imageUri }}
+            source={{ uri: photoUri }}
             style={styles.photoViewerImage}
             resizeMode="contain"
           />
@@ -7319,2765 +7793,2770 @@ function PhotoViewerModal({ material, insets, onClose, onDelete }) {
 }
 
 // =================================================================
-// 12. ROOT EXPORT DENGAN SAFE AREA PROVIDER (Anggota 3)
+// 12. ROOT EXPORT DENGAN SAFE AREA & GLOBAL STATE PROVIDER
 // =================================================================
 export default function App() {
   return (
     <SafeAreaProvider>
-      <StudyMateApp />
+      <StudyMateProvider>
+        <StudyMateApp />
+      </StudyMateProvider>
     </SafeAreaProvider>
   );
 }
 
 // =================================================================
 // 13. STYLESHEET (CLEAN, RESPONSIVE, WCAG AAA ACCESSIBLE)
+// WEEK 12: Dynamic StyleSheet factory for Light Mode & Dark Mode
 // =================================================================
-const styles = StyleSheet.create({
-  safeAreaContainer: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  mainContentFlex: {
-    flex: 1,
-  },
-  screenContainer: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
+function createStyles(COLORS) {
+  return StyleSheet.create({
+    safeAreaContainer: {
+      flex: 1,
+      backgroundColor: COLORS.background,
+    },
+    mainContentFlex: {
+      flex: 1,
+    },
+    screenContainer: {
+      flex: 1,
+      backgroundColor: COLORS.background,
+    },
+    scrollContent: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+    },
 
-  // App Header
-  headerContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  headerTextGroup: {
-    flex: 1,
-    marginRight: 10,
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    fontWeight: '500',
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    letterSpacing: -0.4,
-    marginTop: 1,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  headerIconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  headerBadge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    backgroundColor: COLORS.rose,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 8.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  headerBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '800',
-  },
+    // App Header
+    headerContainer: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 14,
+    },
+    headerTextGroup: {
+      flex: 1,
+      marginRight: 10,
+    },
+    headerSubtitle: {
+      fontSize: 12,
+      color: COLORS.textSecondary,
+      fontWeight: '500',
+    },
+    headerTitle: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+      letterSpacing: -0.4,
+      marginTop: 1,
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    headerIconButton: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      position: 'relative',
+    },
+    headerBadge: {
+      position: 'absolute',
+      top: -2,
+      right: -2,
+      backgroundColor: COLORS.rose,
+      minWidth: 17,
+      height: 17,
+      borderRadius: 8.5,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 3,
+    },
+    headerBadgeText: {
+      color: '#FFFFFF',
+      fontSize: 9,
+      fontWeight: '800',
+    },
 
-  // Badge Component
-  badgeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
+    // Badge Component
+    badgeContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 6,
+    },
+    badgeText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
 
-  // Hero Progress Banner
-  heroBanner: {
-    backgroundColor: COLORS.primaryDark,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    elevation: 3,
-    shadowColor: COLORS.primaryDark,
-    shadowOpacity: 0.22,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 6,
-  },
-  heroBannerContent: {
-    flex: 1,
-  },
-  heroStreakRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  heroStreakText: {
-    color: '#FEF08A',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  heroTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    marginBottom: 3,
-  },
-  heroSubtitle: {
-    fontSize: 12,
-    color: '#E0E7FF',
-    marginBottom: 12,
-    lineHeight: 16,
-  },
-  heroProgressBarBg: {
-    height: 7,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-    borderRadius: 3.5,
-    overflow: 'hidden',
-  },
-  heroProgressBarFill: {
-    height: '100%',
-    backgroundColor: '#34D399',
-    borderRadius: 3.5,
-  },
+    // Hero Progress Banner
+    heroBanner: {
+      backgroundColor: COLORS.primaryDark,
+      borderRadius: 16,
+      padding: 16,
+      marginBottom: 16,
+      elevation: 3,
+      shadowColor: COLORS.primaryDark,
+      shadowOpacity: 0.22,
+      shadowOffset: { width: 0, height: 3 },
+      shadowRadius: 6,
+    },
+    heroBannerContent: {
+      flex: 1,
+    },
+    heroStreakRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 4,
+    },
+    heroStreakText: {
+      color: '#FEF08A',
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    heroTitle: {
+      fontSize: 18,
+      fontWeight: '800',
+      color: '#FFFFFF',
+      marginBottom: 3,
+    },
+    heroSubtitle: {
+      fontSize: 12,
+      color: '#E0E7FF',
+      marginBottom: 12,
+      lineHeight: 16,
+    },
+    heroProgressBarBg: {
+      height: 7,
+      backgroundColor: 'rgba(255, 255, 255, 0.22)',
+      borderRadius: 3.5,
+      overflow: 'hidden',
+    },
+    heroProgressBarFill: {
+      height: '100%',
+      backgroundColor: '#34D399',
+      borderRadius: 3.5,
+    },
 
-  // Stats Grid (Responsive 2 Columns or 4 on Wide)
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 16,
-  },
-  statCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 12,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    elevation: 1,
-    shadowColor: '#000',
-    shadowOpacity: 0.03,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-  },
-  statIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statContentCol: {
-    flex: 1,
-    marginLeft: 10,
-  },
-  statValue: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  statTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
-  statSubtitle: {
-    fontSize: 9,
-    color: COLORS.textMuted,
-  },
+    // Stats Grid (Responsive 2 Columns or 4 on Wide)
+    statsGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 12,
+      marginBottom: 16,
+    },
+    statCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 12,
+      padding: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      elevation: 1,
+      shadowColor: '#000',
+      shadowOpacity: 0.03,
+      shadowOffset: { width: 0, height: 2 },
+      shadowRadius: 4,
+    },
+    statIconBox: {
+      width: 36,
+      height: 36,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    statContentCol: {
+      flex: 1,
+      marginLeft: 10,
+    },
+    statValue: {
+      fontSize: 18,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+    },
+    statTitle: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.textSecondary,
+      marginTop: 1,
+    },
+    statSubtitle: {
+      fontSize: 9,
+      color: COLORS.textMuted,
+    },
 
-  // Quick Action Bar
-  quickActionBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 18,
-  },
-  quickActionButton: {
-    alignItems: 'center',
-    flex: 1,
-    paddingHorizontal: 2,
-  },
-  quickActionIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 5,
-  },
-  quickActionLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    textAlign: 'center',
-  },
+    // Quick Action Bar
+    quickActionBar: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      paddingVertical: 12,
+      paddingHorizontal: 8,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 18,
+    },
+    quickActionButton: {
+      alignItems: 'center',
+      flex: 1,
+      paddingHorizontal: 2,
+    },
+    quickActionIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 5,
+    },
+    quickActionLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.textPrimary,
+      textAlign: 'center',
+    },
 
-  // Section Headers
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  sectionSubtitle: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
-  sectionActionText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
+    // Section Headers
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-end',
+      marginBottom: 10,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+    },
+    sectionSubtitle: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 2,
+    },
+    sectionActionText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.primary,
+    },
 
-  // Material Card
-  materialCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 12,
-    elevation: 1,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-  },
-  materialCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  materialMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    flexWrap: 'wrap',
-    gap: 6,
-    marginRight: 8,
-  },
-  materialCourseTag: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    flexShrink: 1,
-  },
-  checkCircleButton: {
-    padding: 2,
-  },
-  materialTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    lineHeight: 19,
-    marginBottom: 4,
-  },
-  materialTopicText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    marginBottom: 3,
-  },
-  materialFileMeta: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginBottom: 10,
-  },
-  materialCardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.divider,
-    paddingTop: 10,
-    gap: 8,
-  },
-  actionPillAi: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.accentLight,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 20,
-    gap: 4,
-  },
-  actionPillAiText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#7C3AED',
-  },
-  actionPillNotes: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primaryLight,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 20,
-    gap: 4,
-  },
-  actionPillNotesText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.primary,
-  },
-  actionDeleteButton: {
-    marginLeft: 'auto',
-    padding: 5,
-  },
+    // Material Card
+    materialCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 12,
+      elevation: 1,
+      shadowColor: '#000',
+      shadowOpacity: 0.04,
+      shadowOffset: { width: 0, height: 2 },
+      shadowRadius: 4,
+    },
+    materialCardTop: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    materialMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flex: 1,
+      flexWrap: 'wrap',
+      gap: 6,
+      marginRight: 8,
+    },
+    materialCourseTag: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.textSecondary,
+      flexShrink: 1,
+    },
+    checkCircleButton: {
+      padding: 2,
+    },
+    materialTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+      lineHeight: 19,
+      marginBottom: 4,
+    },
+    materialTopicText: {
+      fontSize: 12,
+      color: COLORS.textSecondary,
+      marginBottom: 3,
+    },
+    materialFileMeta: {
+      fontSize: 11,
+      color: COLORS.textMuted,
+      marginBottom: 10,
+    },
+    materialCardFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: COLORS.divider,
+      paddingTop: 10,
+      gap: 8,
+    },
+    actionPillAi: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.accentLight,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 20,
+      gap: 4,
+    },
+    actionPillAiText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: COLORS.violet,
+    },
+    actionPillNotes: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.primaryLight,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 20,
+      gap: 4,
+    },
+    actionPillNotesText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.primary,
+    },
+    actionDeleteButton: {
+      marginLeft: 'auto',
+      padding: 5,
+    },
 
-  // Course Card
-  courseCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 12,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-  },
-  courseCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 10,
-  },
-  courseMainInfo: {
-    flex: 1,
-    marginRight: 10,
-  },
-  courseBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  courseCodeBadge: {
-    fontSize: 11,
-    fontWeight: '800',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  courseSksText: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    fontWeight: '600',
-  },
-  courseNameText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginBottom: 3,
-  },
-  courseLecturerText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-  },
-  courseSchedulePill: {
-    alignItems: 'flex-end',
-    flexShrink: 0,
-  },
-  courseDayText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  courseTimeText: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
-  courseRoomText: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
-  courseProgressContainer: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.divider,
-    paddingTop: 8,
-  },
-  courseProgressRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 5,
-  },
-  courseProgressLabel: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    fontWeight: '500',
-  },
-  courseProgressValue: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  progressBarBg: {
-    height: 5,
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 2.5,
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    borderRadius: 2.5,
-  },
+    // Course Card
+    courseCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 12,
+      elevation: 2,
+      shadowColor: '#000',
+      shadowOpacity: 0.04,
+      shadowOffset: { width: 0, height: 2 },
+      shadowRadius: 4,
+    },
+    courseCardTop: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      marginBottom: 10,
+    },
+    courseMainInfo: {
+      flex: 1,
+      marginRight: 10,
+    },
+    courseBadgeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 4,
+    },
+    courseCodeBadge: {
+      fontSize: 11,
+      fontWeight: '800',
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
+    },
+    courseSksText: {
+      fontSize: 11,
+      color: COLORS.textMuted,
+      fontWeight: '600',
+    },
+    courseNameText: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+      marginBottom: 3,
+    },
+    courseLecturerText: {
+      fontSize: 12,
+      color: COLORS.textSecondary,
+    },
+    courseSchedulePill: {
+      alignItems: 'flex-end',
+      flexShrink: 0,
+    },
+    courseDayText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    courseTimeText: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 1,
+    },
+    courseRoomText: {
+      fontSize: 10,
+      color: COLORS.textMuted,
+      marginTop: 2,
+    },
+    courseProgressContainer: {
+      borderTopWidth: 1,
+      borderTopColor: COLORS.divider,
+      paddingTop: 8,
+    },
+    courseProgressRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: 5,
+    },
+    courseProgressLabel: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      fontWeight: '500',
+    },
+    courseProgressValue: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    progressBarBg: {
+      height: 5,
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 2.5,
+      overflow: 'hidden',
+    },
+    progressBarFill: {
+      height: '100%',
+      borderRadius: 2.5,
+    },
 
-  // Task Item Card
-  taskItemCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.card,
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 9,
-  },
-  taskItemCardCompleted: {
-    opacity: 0.65,
-    backgroundColor: '#F8FAFC',
-  },
-  taskCheckboxTouch: {
-    padding: 4,
-    alignSelf: 'flex-start',
-    marginTop: 2,
-  },
-  taskDetailsCol: {
-    flex: 1,
-    paddingHorizontal: 8,
-  },
-  taskTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  taskTitleCompleted: {
-    textDecorationLine: 'line-through',
-    color: COLORS.textMuted,
-  },
-  taskCourseSubtitle: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
-  taskDescText: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
-  taskMetaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 6,
-  },
-  taskDeleteTouch: {
-    padding: 6,
-  },
+    // Task Item Card
+    taskItemCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.card,
+      borderRadius: 12,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 9,
+    },
+    taskItemCardCompleted: {
+      opacity: 0.65,
+      backgroundColor: COLORS.inputBackground,
+    },
+    taskCheckboxTouch: {
+      padding: 4,
+      alignSelf: 'flex-start',
+      marginTop: 2,
+    },
+    taskDetailsCol: {
+      flex: 1,
+      paddingHorizontal: 8,
+    },
+    taskTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    taskTitleCompleted: {
+      textDecorationLine: 'line-through',
+      color: COLORS.textMuted,
+    },
+    taskCourseSubtitle: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 1,
+    },
+    taskDescText: {
+      fontSize: 11,
+      color: COLORS.textMuted,
+      marginTop: 2,
+    },
+    taskMetaRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+      marginTop: 6,
+    },
+    taskDeleteTouch: {
+      padding: 6,
+    },
 
-  // Materials Screen Wrapper
-  materialsHeaderWrapper: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
-  searchBarContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 42,
-    marginBottom: 10,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 13,
-    color: COLORS.textPrimary,
-    marginLeft: 8,
-  },
-  filterPillRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-    flexWrap: 'wrap',
-  },
-  statusFilterPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 18,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  statusFilterPillActive: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primary,
-  },
-  statusFilterText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  statusFilterTextActive: {
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
-  horizontalFilterScroll: {
-    marginBottom: 8,
-  },
-  courseFilterChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginRight: 8,
-  },
-  courseFilterChipActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  courseFilterChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  courseFilterChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  meetingFilterScroll: {
-    marginBottom: 8,
-  },
-  meetingFilterChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-    backgroundColor: COLORS.inputBackground,
-    marginRight: 6,
-  },
-  meetingFilterChipActive: {
-    backgroundColor: COLORS.textPrimary,
-  },
-  meetingFilterChipText: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    fontWeight: '600',
-  },
-  meetingFilterChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  listHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  listCountText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-  },
-  addMaterialSmallBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    gap: 4,
-  },
-  addMaterialSmallBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+    // Materials Screen Wrapper
+    materialsHeaderWrapper: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+    },
+    searchBarContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      height: 42,
+      marginBottom: 10,
+    },
+    searchInput: {
+      flex: 1,
+      fontSize: 13,
+      color: COLORS.textPrimary,
+      marginLeft: 8,
+    },
+    filterPillRow: {
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 10,
+      flexWrap: 'wrap',
+    },
+    statusFilterPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 18,
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    statusFilterPillActive: {
+      backgroundColor: COLORS.primaryLight,
+      borderColor: COLORS.primary,
+    },
+    statusFilterText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.textSecondary,
+    },
+    statusFilterTextActive: {
+      color: COLORS.primary,
+      fontWeight: '700',
+    },
+    horizontalFilterScroll: {
+      marginBottom: 8,
+    },
+    courseFilterChip: {
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginRight: 8,
+    },
+    courseFilterChipActive: {
+      backgroundColor: COLORS.primary,
+      borderColor: COLORS.primary,
+    },
+    courseFilterChipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: COLORS.textSecondary,
+    },
+    courseFilterChipTextActive: {
+      color: '#FFFFFF',
+      fontWeight: '700',
+    },
+    meetingFilterScroll: {
+      marginBottom: 8,
+    },
+    meetingFilterChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 6,
+      backgroundColor: COLORS.inputBackground,
+      marginRight: 6,
+    },
+    meetingFilterChipActive: {
+      backgroundColor: COLORS.textPrimary,
+    },
+    meetingFilterChipText: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      fontWeight: '600',
+    },
+    meetingFilterChipTextActive: {
+      color: '#FFFFFF',
+      fontWeight: '700',
+    },
+    listHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    listCountText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: COLORS.textMuted,
+    },
+    addMaterialSmallBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.primary,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      gap: 4,
+    },
+    addMaterialSmallBtnText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: '#FFFFFF',
+    },
 
-  // Screen Banner & Add Button
-  screenBannerRow: {
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  screenBannerText: {
-    flex: 1,
-    fontSize: 11,
-    color: COLORS.primaryDark,
-    lineHeight: 16,
-    marginRight: 8,
-  },
-  primaryAddButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-    gap: 3,
-  },
-  primaryAddButtonText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
+    // Screen Banner & Add Button
+    screenBannerRow: {
+      backgroundColor: COLORS.primaryLight,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    screenBannerText: {
+      flex: 1,
+      fontSize: 11,
+      color: COLORS.primaryDark,
+      lineHeight: 16,
+      marginRight: 8,
+    },
+    primaryAddButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.primary,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 8,
+      gap: 3,
+    },
+    primaryAddButtonText: {
+      color: '#FFFFFF',
+      fontSize: 11,
+      fontWeight: '700',
+    },
 
-  // Empty State
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 32,
-    paddingHorizontal: 20,
-  },
-  emptyIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginBottom: 3,
-    textAlign: 'center',
-  },
-  emptySubtitle: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    lineHeight: 17,
-    marginBottom: 12,
-  },
-  emptyActionButton: {
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  emptyActionText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  allClearCard: {
-    backgroundColor: COLORS.emeraldLight,
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  allClearTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#065F46',
-    marginTop: 4,
-  },
-  allClearSubtitle: {
-    fontSize: 11,
-    color: '#047857',
-    marginTop: 2,
-  },
+    // Empty State
+    emptyContainer: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 32,
+      paddingHorizontal: 20,
+    },
+    emptyIconCircle: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: COLORS.primaryLight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 10,
+    },
+    emptyTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+      marginBottom: 3,
+      textAlign: 'center',
+    },
+    emptySubtitle: {
+      fontSize: 12,
+      color: COLORS.textMuted,
+      textAlign: 'center',
+      lineHeight: 17,
+      marginBottom: 12,
+    },
+    emptyActionButton: {
+      backgroundColor: COLORS.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 8,
+    },
+    emptyActionText: {
+      color: '#FFFFFF',
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    allClearCard: {
+      backgroundColor: COLORS.emeraldLight,
+      borderRadius: 12,
+      padding: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 4,
+    },
+    allClearTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: COLORS.emeraldText,
+      marginTop: 4,
+    },
+    allClearSubtitle: {
+      fontSize: 11,
+      color: COLORS.emeraldSubtext,
+      marginTop: 2,
+    },
 
-  // Profile & Schedule Screen
-  profileHeroCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 14,
-  },
-  profileAvatarBox: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileAvatarInitials: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  profileInfoCol: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  profileNameText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  profileNimText: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
-  profileMajorText: {
-    fontSize: 11,
-    color: COLORS.primary,
-    fontWeight: '600',
-    marginTop: 1,
-  },
-  profileCampusText: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-  },
-  scheduleUploadCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 14,
-  },
-  scheduleIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scheduleUploadTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  scheduleUploadDesc: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-    lineHeight: 15,
-  },
-  uploadScheduleButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.primary,
-    borderRadius: 10,
-    paddingVertical: 9,
-    gap: 6,
-    marginTop: 6,
-  },
-  uploadScheduleButtonText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  scheduleItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.card,
-    borderRadius: 12,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 8,
-  },
-  scheduleDayBadge: {
-    width: 50,
-    height: 36,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scheduleDayText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  scheduleCourseName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  scheduleTimeRoom: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
-  settingsContainer: {
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  settingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-  },
-  settingDivider: {
-    height: 1,
-    backgroundColor: COLORS.divider,
-  },
-  settingLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  settingDesc: {
-    fontSize: 10,
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
+    // Profile & Schedule Screen
+    profileHeroCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      padding: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 14,
+    },
+    profileAvatarBox: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: COLORS.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    profileAvatarInitials: {
+      fontSize: 20,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    profileInfoCol: {
+      flex: 1,
+      marginLeft: 12,
+    },
+    profileNameText: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+    },
+    profileNimText: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 1,
+    },
+    profileMajorText: {
+      fontSize: 11,
+      color: COLORS.primary,
+      fontWeight: '600',
+      marginTop: 1,
+    },
+    profileCampusText: {
+      fontSize: 10,
+      color: COLORS.textMuted,
+    },
+    scheduleUploadCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 14,
+    },
+    scheduleIconCircle: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      backgroundColor: COLORS.primaryLight,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scheduleUploadTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    scheduleUploadDesc: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 2,
+      lineHeight: 15,
+    },
+    uploadScheduleButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: COLORS.primary,
+      borderRadius: 10,
+      paddingVertical: 9,
+      gap: 6,
+      marginTop: 6,
+    },
+    uploadScheduleButtonText: {
+      color: '#FFFFFF',
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    scheduleItemRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.card,
+      borderRadius: 12,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 8,
+    },
+    scheduleDayBadge: {
+      width: 50,
+      height: 36,
+      borderRadius: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scheduleDayText: {
+      color: '#FFFFFF',
+      fontSize: 11,
+      fontWeight: '800',
+    },
+    scheduleCourseName: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    scheduleTimeRoom: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 1,
+    },
+    settingsContainer: {
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    settingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 10,
+    },
+    settingDivider: {
+      height: 1,
+      backgroundColor: COLORS.divider,
+    },
+    settingLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    settingDesc: {
+      fontSize: 10,
+      color: COLORS.textSecondary,
+      marginTop: 1,
+    },
 
-  // Modal Common Styles
-  modalSafeArea: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: COLORS.card,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.cardBorder,
-  },
-  modalHeaderTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  modalHeaderSubtitle: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
-  modalCloseButton: {
-    padding: 4,
-  },
-  modalScrollBody: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
+    // Modal Common Styles
+    modalSafeArea: {
+      flex: 1,
+      backgroundColor: COLORS.background,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      backgroundColor: COLORS.card,
+      borderBottomWidth: 1,
+      borderBottomColor: COLORS.cardBorder,
+    },
+    modalHeaderTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+    },
+    modalHeaderSubtitle: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 1,
+    },
+    modalCloseButton: {
+      padding: 4,
+    },
+    modalScrollBody: {
+      flex: 1,
+      paddingHorizontal: 16,
+      paddingTop: 12,
+    },
 
-  // AI Assistant Modal Styles
-  aiBadgeIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: COLORS.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  aiTabContainer: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.card,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.cardBorder,
-  },
-  aiTabButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 11,
-    gap: 5,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  aiTabButtonActive: {
-    borderBottomColor: COLORS.primary,
-  },
-  aiTabText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-  },
-  aiTabTextActive: {
-    color: COLORS.primary,
-    fontWeight: '800',
-  },
-  aiContentCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 14,
-  },
-  aiBannerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.accentLight,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-    alignSelf: 'flex-start',
-    gap: 4,
-    marginBottom: 8,
-  },
-  aiBannerPillText: {
-    fontSize: 11,
-    color: '#7C3AED',
-    fontWeight: '700',
-  },
-  aiSummaryTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginBottom: 6,
-  },
-  aiSectionSubtitle: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginBottom: 12,
-    lineHeight: 16,
-  },
-  aiSummaryParagraph: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    lineHeight: 20,
-    marginBottom: 12,
-  },
-  aiNoteCallout: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: 10,
-    padding: 10,
-    gap: 6,
-    marginBottom: 12,
-  },
-  aiNoteCalloutText: {
-    flex: 1,
-    fontSize: 11,
-    color: COLORS.primaryDark,
-    lineHeight: 16,
-  },
-  aiShareButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 9,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-    gap: 6,
-  },
-  aiShareButtonText: {
-    color: COLORS.primary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  keyPointRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 10,
-    gap: 8,
-  },
-  keyPointBullet: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  keyPointBulletText: {
-    color: COLORS.primary,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  keyPointContent: {
-    flex: 1,
-    fontSize: 12,
-    color: COLORS.textPrimary,
-    lineHeight: 18,
-  },
-  quizCard: {
-    backgroundColor: COLORS.background,
-    borderRadius: 12,
-    padding: 11,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  quizQuestionText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    lineHeight: 19,
-    marginBottom: 8,
-  },
-  quizOptionBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.card,
-    borderRadius: 8,
-    padding: 8,
-    marginBottom: 5,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  quizOptionCorrect: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emeraldLight,
-  },
-  quizOptionLetter: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.textSecondary,
-    width: 20,
-  },
-  quizOptionLetterCorrect: {
-    color: '#065F46',
-  },
-  quizOptionLabel: {
-    fontSize: 11,
-    color: COLORS.textPrimary,
-    flex: 1,
-  },
-  quizOptionLabelCorrect: {
-    color: '#065F46',
-    fontWeight: '700',
-  },
-  quizRevealButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 7,
-    gap: 5,
-    marginTop: 4,
-  },
-  quizRevealButtonText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
-  quizExplanationBox: {
-    backgroundColor: COLORS.card,
-    borderRadius: 8,
-    padding: 9,
-    marginTop: 6,
-    borderLeftWidth: 3,
-    borderLeftColor: COLORS.primary,
-  },
-  quizExplanationTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.primary,
-    marginBottom: 2,
-  },
-  quizExplanationText: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    lineHeight: 15,
-  },
+    // AI Assistant Modal Styles
+    aiBadgeIcon: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: COLORS.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    aiTabContainer: {
+      flexDirection: 'row',
+      backgroundColor: COLORS.card,
+      borderBottomWidth: 1,
+      borderBottomColor: COLORS.cardBorder,
+    },
+    aiTabButton: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 11,
+      gap: 5,
+      borderBottomWidth: 2,
+      borderBottomColor: 'transparent',
+    },
+    aiTabButtonActive: {
+      borderBottomColor: COLORS.primary,
+    },
+    aiTabText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.textMuted,
+    },
+    aiTabTextActive: {
+      color: COLORS.primary,
+      fontWeight: '800',
+    },
+    aiContentCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 14,
+    },
+    aiBannerPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.accentLight,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 12,
+      alignSelf: 'flex-start',
+      gap: 4,
+      marginBottom: 8,
+    },
+    aiBannerPillText: {
+      fontSize: 11,
+      color: '#7C3AED',
+      fontWeight: '700',
+    },
+    aiSummaryTitle: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+      marginBottom: 6,
+    },
+    aiSectionSubtitle: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginBottom: 12,
+      lineHeight: 16,
+    },
+    aiSummaryParagraph: {
+      fontSize: 13,
+      color: COLORS.textSecondary,
+      lineHeight: 20,
+      marginBottom: 12,
+    },
+    aiNoteCallout: {
+      flexDirection: 'row',
+      backgroundColor: COLORS.primaryLight,
+      borderRadius: 10,
+      padding: 10,
+      gap: 6,
+      marginBottom: 12,
+    },
+    aiNoteCalloutText: {
+      flex: 1,
+      fontSize: 11,
+      color: COLORS.primaryDark,
+      lineHeight: 16,
+    },
+    aiShareButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 9,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: COLORS.primary,
+      gap: 6,
+    },
+    aiShareButtonText: {
+      color: COLORS.primary,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    keyPointRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      marginBottom: 10,
+      gap: 8,
+    },
+    keyPointBullet: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: COLORS.primaryLight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 2,
+    },
+    keyPointBulletText: {
+      color: COLORS.primary,
+      fontSize: 11,
+      fontWeight: '800',
+    },
+    keyPointContent: {
+      flex: 1,
+      fontSize: 12,
+      color: COLORS.textPrimary,
+      lineHeight: 18,
+    },
+    quizCard: {
+      backgroundColor: COLORS.background,
+      borderRadius: 12,
+      padding: 11,
+      marginBottom: 12,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    quizQuestionText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+      lineHeight: 19,
+      marginBottom: 8,
+    },
+    quizOptionBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.card,
+      borderRadius: 8,
+      padding: 8,
+      marginBottom: 5,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    quizOptionCorrect: {
+      borderColor: COLORS.emerald,
+      backgroundColor: COLORS.emeraldLight,
+    },
+    quizOptionLetter: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: COLORS.textSecondary,
+      width: 20,
+    },
+    quizOptionLetterCorrect: {
+      color: COLORS.emeraldText,
+    },
+    quizOptionLabel: {
+      fontSize: 11,
+      color: COLORS.textPrimary,
+      flex: 1,
+    },
+    quizOptionLabelCorrect: {
+      color: COLORS.emeraldText,
+      fontWeight: '700',
+    },
+    quizRevealButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 7,
+      gap: 5,
+      marginTop: 4,
+    },
+    quizRevealButtonText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: COLORS.primary,
+    },
+    quizExplanationBox: {
+      backgroundColor: COLORS.card,
+      borderRadius: 8,
+      padding: 9,
+      marginTop: 6,
+      borderLeftWidth: 3,
+      borderLeftColor: COLORS.primary,
+    },
+    quizExplanationTitle: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: COLORS.primary,
+      marginBottom: 2,
+    },
+    quizExplanationText: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      lineHeight: 15,
+    },
 
-  // Notes Modal Styles
-  notesContainer: {
-    flex: 1,
-    padding: 16,
-  },
-  notesInstructionText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    lineHeight: 17,
-    marginBottom: 10,
-  },
-  notesTextInput: {
-    flex: 1,
-    backgroundColor: COLORS.card,
-    borderRadius: 14,
-    padding: 14,
-    fontSize: 13,
-    color: COLORS.textPrimary,
-    lineHeight: 20,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 12,
-  },
-  saveNotesButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.primary,
-    borderRadius: 12,
-    paddingVertical: 12,
-    gap: 6,
-  },
-  saveNotesButtonText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
+    // Notes Modal Styles
+    notesContainer: {
+      flex: 1,
+      padding: 16,
+    },
+    notesInstructionText: {
+      fontSize: 12,
+      color: COLORS.textSecondary,
+      lineHeight: 17,
+      marginBottom: 10,
+    },
+    notesTextInput: {
+      flex: 1,
+      backgroundColor: COLORS.card,
+      borderRadius: 14,
+      padding: 14,
+      fontSize: 13,
+      color: COLORS.textPrimary,
+      lineHeight: 20,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 12,
+    },
+    saveNotesButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: COLORS.primary,
+      borderRadius: 12,
+      paddingVertical: 12,
+      gap: 6,
+    },
+    saveNotesButtonText: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '800',
+    },
 
-  // Form Components & Modals
-  formLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginBottom: 5,
-    marginTop: 6,
-  },
-  formInput: {
-    backgroundColor: COLORS.card,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 12,
-    color: COLORS.textPrimary,
-    marginBottom: 6,
-  },
-  filePickerButton: {
-    backgroundColor: COLORS.primaryLight,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: COLORS.primary,
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  filePickerButtonTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.primaryDark,
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  filePickerButtonSub: {
-    fontSize: 10,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  formCourseOption: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginRight: 6,
-  },
-  formCourseOptionActive: {
-    backgroundColor: COLORS.primaryLight,
-  },
-  formCourseOptionText: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    fontWeight: '600',
-  },
-  fileTypeChoice: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    alignItems: 'center',
-  },
-  fileTypeChoiceActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  fileTypeChoiceText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  fileTypeChoiceTextActive: {
-    color: '#FFFFFF',
-  },
-  priorityOptionBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    alignItems: 'center',
-  },
-  priorityOptionBtnActive: {
-    backgroundColor: COLORS.textPrimary,
-    borderColor: COLORS.textPrimary,
-  },
-  priorityOptionBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  priorityOptionBtnTextActive: {
-    color: '#FFFFFF',
-  },
-  dayChoiceBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginRight: 6,
-  },
-  dayChoiceBtnActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  dayChoiceBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  dayChoiceBtnTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  formSubmitButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.primary,
-    borderRadius: 12,
-    paddingVertical: 12,
-    gap: 6,
-    marginTop: 12,
-  },
-  formSubmitButtonText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
+    // Form Components & Modals
+    formLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+      marginBottom: 5,
+      marginTop: 6,
+    },
+    formInput: {
+      backgroundColor: COLORS.card,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      fontSize: 12,
+      color: COLORS.textPrimary,
+      marginBottom: 6,
+    },
+    filePickerButton: {
+      backgroundColor: COLORS.primaryLight,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: COLORS.primary,
+      borderRadius: 12,
+      padding: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 10,
+    },
+    filePickerButtonTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.primaryDark,
+      marginTop: 4,
+      textAlign: 'center',
+    },
+    filePickerButtonSub: {
+      fontSize: 10,
+      color: COLORS.textSecondary,
+      marginTop: 2,
+      textAlign: 'center',
+    },
+    formCourseOption: {
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 8,
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginRight: 6,
+    },
+    formCourseOptionActive: {
+      backgroundColor: COLORS.primaryLight,
+    },
+    formCourseOptionText: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      fontWeight: '600',
+    },
+    fileTypeChoice: {
+      flex: 1,
+      paddingVertical: 8,
+      borderRadius: 8,
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      alignItems: 'center',
+    },
+    fileTypeChoiceActive: {
+      backgroundColor: COLORS.primary,
+      borderColor: COLORS.primary,
+    },
+    fileTypeChoiceText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: COLORS.textSecondary,
+    },
+    fileTypeChoiceTextActive: {
+      color: '#FFFFFF',
+    },
+    priorityOptionBtn: {
+      flex: 1,
+      paddingVertical: 8,
+      borderRadius: 8,
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      alignItems: 'center',
+    },
+    priorityOptionBtnActive: {
+      backgroundColor: COLORS.textPrimary,
+      borderColor: COLORS.textPrimary,
+    },
+    priorityOptionBtnText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: COLORS.textSecondary,
+    },
+    priorityOptionBtnTextActive: {
+      color: '#FFFFFF',
+    },
+    dayChoiceBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 8,
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginRight: 6,
+    },
+    dayChoiceBtnActive: {
+      backgroundColor: COLORS.primary,
+      borderColor: COLORS.primary,
+    },
+    dayChoiceBtnText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.textSecondary,
+    },
+    dayChoiceBtnTextActive: {
+      color: '#FFFFFF',
+      fontWeight: '700',
+    },
+    formSubmitButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: COLORS.primary,
+      borderRadius: 12,
+      paddingVertical: 12,
+      gap: 6,
+      marginTop: 12,
+    },
+    formSubmitButtonText: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '800',
+    },
 
-  // Schedule Modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  scheduleModalBox: {
-    width: '100%',
-    maxWidth: 380,
-    backgroundColor: COLORS.card,
-    borderRadius: 18,
-    padding: 18,
-    elevation: 8,
-  },
-  scheduleModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  scheduleModalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  scheduleModalSubtitle: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    lineHeight: 16,
-    marginBottom: 14,
-  },
-  uploadOptionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 14,
-  },
-  uploadOptionBtn: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    padding: 14,
-    alignItems: 'center',
-  },
-  uploadOptionBtnTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  uploadOptionBtnSub: {
-    fontSize: 9,
-    color: COLORS.textMuted,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  parsingIndicatorBox: {
-    paddingVertical: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  parsingStatusText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.primary,
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  scheduleCancelBtn: {
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  scheduleCancelBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textMuted,
-  },
+    // Schedule Modal
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(15, 23, 42, 0.65)',
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 16,
+    },
+    scheduleModalBox: {
+      width: '100%',
+      maxWidth: 380,
+      backgroundColor: COLORS.card,
+      borderRadius: 18,
+      padding: 18,
+      elevation: 8,
+    },
+    scheduleModalHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 6,
+    },
+    scheduleModalTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+    },
+    scheduleModalSubtitle: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      lineHeight: 16,
+      marginBottom: 14,
+    },
+    uploadOptionsRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginBottom: 14,
+    },
+    uploadOptionBtn: {
+      flex: 1,
+      backgroundColor: COLORS.background,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      padding: 14,
+      alignItems: 'center',
+    },
+    uploadOptionBtnTitle: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+      marginTop: 6,
+      textAlign: 'center',
+    },
+    uploadOptionBtnSub: {
+      fontSize: 9,
+      color: COLORS.textMuted,
+      marginTop: 2,
+      textAlign: 'center',
+    },
+    parsingIndicatorBox: {
+      paddingVertical: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    parsingStatusText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: COLORS.primary,
+      marginTop: 10,
+      textAlign: 'center',
+    },
+    scheduleCancelBtn: {
+      paddingVertical: 8,
+      alignItems: 'center',
+    },
+    scheduleCancelBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.textMuted,
+    },
 
-  // Notification Modal Styles
-  notifCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.card,
-    borderRadius: 12,
-    padding: 11,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginBottom: 8,
-  },
-  notifCardUnread: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primary + '40',
-  },
-  notifIconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notifItemTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  notifItemTime: {
-    fontSize: 9,
-    color: COLORS.textMuted,
-  },
-  notifItemMsg: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-    lineHeight: 15,
-  },
-  markAllReadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    gap: 6,
-    marginTop: 6,
-  },
-  markAllReadBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
+    // Notification Modal Styles
+    notifCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.card,
+      borderRadius: 12,
+      padding: 11,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      marginBottom: 8,
+    },
+    notifCardUnread: {
+      backgroundColor: COLORS.primaryLight,
+      borderColor: COLORS.primary + '40',
+    },
+    notifIconCircle: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    notifItemTitle: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    notifItemTime: {
+      fontSize: 9,
+      color: COLORS.textMuted,
+    },
+    notifItemMsg: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      marginTop: 2,
+      lineHeight: 15,
+    },
+    markAllReadBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 10,
+      gap: 6,
+      marginTop: 6,
+    },
+    markAllReadBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.primary,
+    },
 
-  // Bottom Navigation Bar (Anggota 3)
-  bottomNavContainer: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.card,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.cardBorder,
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowOffset: { width: 0, height: -2 },
-    shadowRadius: 5,
-  },
-  bottomNavItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 4,
-    position: 'relative',
-  },
-  bottomNavLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
-  bottomNavLabelActive: {
-    color: COLORS.primary,
-    fontWeight: '800',
-  },
+    // Bottom Navigation Bar (Anggota 3)
+    bottomNavContainer: {
+      flexDirection: 'row',
+      backgroundColor: COLORS.card,
+      borderTopWidth: 1,
+      borderTopColor: COLORS.cardBorder,
+      alignItems: 'center',
+      justifyContent: 'space-around',
+      elevation: 8,
+      shadowColor: '#000',
+      shadowOpacity: 0.08,
+      shadowOffset: { width: 0, height: -2 },
+      shadowRadius: 5,
+    },
+    bottomNavItem: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 4,
+      position: 'relative',
+    },
+    bottomNavLabel: {
+      fontSize: 10,
+      fontWeight: '600',
+      color: COLORS.textMuted,
+      marginTop: 2,
+    },
+    bottomNavLabelActive: {
+      color: COLORS.primary,
+      fontWeight: '800',
+    },
 
-  // =================================================================
-  // WEEK 6 STYLES: Offline Banner, Error Card, Loading Indicator
-  // =================================================================
-  offlineBannerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    marginBottom: 14,
-  },
-  offlineBannerTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#B45309',
-  },
-  offlineBannerSubtitle: {
-    fontSize: 11,
-    color: '#92400E',
-    marginTop: 2,
-  },
-  offlineRetryButton: {
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  offlineRetryText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#B45309',
-  },
+    // =================================================================
+    // WEEK 6 STYLES: Offline Banner, Error Card, Loading Indicator
+    // =================================================================
+    offlineBannerContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.amberLight,
+      borderWidth: 1,
+      borderColor: COLORS.amberBorder,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      marginBottom: 14,
+    },
+    offlineBannerTitle: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: COLORS.amberText,
+    },
+    offlineBannerSubtitle: {
+      fontSize: 11,
+      color: COLORS.amberSubtext,
+      marginTop: 2,
+    },
+    offlineRetryButton: {
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.amberBorder,
+      borderRadius: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    offlineRetryText: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: COLORS.amberText,
+    },
 
-  apiErrorCardContainer: {
-    backgroundColor: '#FFF1F2',
-    borderWidth: 1,
-    borderColor: '#FECDD3',
-    borderRadius: 16,
-    padding: 16,
-    alignItems: 'center',
-    marginVertical: 12,
-  },
-  apiErrorIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#FFE4E6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  apiErrorTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.rose,
-    marginBottom: 4,
-  },
-  apiErrorMessage: {
-    fontSize: 13,
-    color: '#9F1239',
-    textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  apiErrorRetryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.rose,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 10,
-  },
-  apiErrorRetryText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
+    apiErrorCardContainer: {
+      backgroundColor: COLORS.roseLight,
+      borderWidth: 1,
+      borderColor: COLORS.roseBorder,
+      borderRadius: 16,
+      padding: 16,
+      alignItems: 'center',
+      marginVertical: 12,
+    },
+    apiErrorIconCircle: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: COLORS.card,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 8,
+    },
+    apiErrorTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: COLORS.rose,
+      marginBottom: 4,
+    },
+    apiErrorMessage: {
+      fontSize: 13,
+      color: COLORS.roseText,
+      textAlign: 'center',
+      lineHeight: 18,
+      marginBottom: 12,
+    },
+    apiErrorRetryButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.rose,
+      paddingHorizontal: 16,
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    apiErrorRetryText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
 
-  inlineLoadingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    gap: 8,
-  },
-  inlineLoadingText: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    fontWeight: '600',
-  },
+    inlineLoadingContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 12,
+      gap: 8,
+    },
+    inlineLoadingText: {
+      fontSize: 13,
+      color: COLORS.textMuted,
+      fontWeight: '600',
+    },
 
-  // =================================================================
-  // WEEK 7 – DEVICE SENSORS & SMART MATERIAL SCANNER STYLES
-  // =================================================================
+    // =================================================================
+    // WEEK 7 – DEVICE SENSORS & SMART MATERIAL SCANNER STYLES
+    // =================================================================
 
-  // Scan Button in Materials Header
-  scanMaterialBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#7C3AED',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-    gap: 5,
-  },
-  scanMaterialBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
+    // Scan Button in Materials Header
+    scanMaterialBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: '#7C3AED',
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 8,
+      gap: 5,
+    },
+    scanMaterialBtnText: {
+      color: '#FFFFFF',
+      fontSize: 12,
+      fontWeight: '800',
+    },
 
-  // Material Card Scanned Thumbnail
-  materialPhotoThumbBox: {
-    position: 'relative',
-    height: 140,
-    borderRadius: 10,
-    overflow: 'hidden',
-    marginTop: 8,
-    marginBottom: 4,
-    backgroundColor: '#0F172A',
-  },
-  materialPhotoThumbImage: {
-    width: '100%',
-    height: '100%',
-  },
-  materialPhotoThumbOverlay: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-  },
-  materialPhotoThumbBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  materialPhotoThumbBadgeText: {
-    color: '#EDE9FE',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  materialPhotoExpandBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#7C3AED',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  materialPhotoExpandText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
+    // Material Card Scanned Thumbnail
+    materialPhotoThumbBox: {
+      position: 'relative',
+      height: 140,
+      borderRadius: 10,
+      overflow: 'hidden',
+      marginTop: 8,
+      marginBottom: 4,
+      backgroundColor: '#0F172A',
+    },
+    materialPhotoThumbImage: {
+      width: '100%',
+      height: '100%',
+    },
+    materialPhotoThumbOverlay: {
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    },
+    materialPhotoThumbBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    materialPhotoThumbBadgeText: {
+      color: '#EDE9FE',
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    materialPhotoExpandBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: '#7C3AED',
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 6,
+    },
+    materialPhotoExpandText: {
+      color: '#FFFFFF',
+      fontSize: 10,
+      fontWeight: '800',
+    },
 
-  // Footer Action Pill for Scan
-  actionPillScan: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EDE9FE',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    gap: 4,
-  },
-  actionPillScanText: {
-    color: '#7C3AED',
-    fontSize: 11,
-    fontWeight: '700',
-  },
+    // Footer Action Pill for Scan
+    actionPillScan: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.violetLight,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      gap: 4,
+    },
+    actionPillScanText: {
+      color: COLORS.violet,
+      fontSize: 11,
+      fontWeight: '700',
+    },
 
-  // Camera Permission Box
-  cameraPermissionBox: {
-    flex: 1,
-    backgroundColor: '#090D16',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 28,
-  },
-  cameraPermissionIconWrap: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: COLORS.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  cameraPermissionTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    marginBottom: 10,
-    textAlign: 'center',
-  },
-  cameraPermissionSubtitle: {
-    fontSize: 14,
-    color: '#94A3B8',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 28,
-  },
-  cameraPermissionGrantBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 12,
-    gap: 8,
-    width: '100%',
-    justifyContent: 'center',
-  },
-  cameraPermissionGrantBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  cameraPermissionBackBtn: {
-    paddingVertical: 14,
-    marginTop: 10,
-  },
-  cameraPermissionBackBtnText: {
-    color: '#94A3B8',
-    fontSize: 14,
-    fontWeight: '600',
-  },
+    // Camera Permission Box
+    cameraPermissionBox: {
+      flex: 1,
+      backgroundColor: '#090D16',
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 28,
+    },
+    cameraPermissionIconWrap: {
+      width: 96,
+      height: 96,
+      borderRadius: 48,
+      backgroundColor: COLORS.primaryLight,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginBottom: 20,
+    },
+    cameraPermissionTitle: {
+      fontSize: 20,
+      fontWeight: '800',
+      color: '#FFFFFF',
+      marginBottom: 10,
+      textAlign: 'center',
+    },
+    cameraPermissionSubtitle: {
+      fontSize: 14,
+      color: '#94A3B8',
+      textAlign: 'center',
+      lineHeight: 22,
+      marginBottom: 28,
+    },
+    cameraPermissionGrantBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.primary,
+      paddingHorizontal: 24,
+      paddingVertical: 14,
+      borderRadius: 12,
+      gap: 8,
+      width: '100%',
+      justifyContent: 'center',
+    },
+    cameraPermissionGrantBtnText: {
+      color: '#FFFFFF',
+      fontSize: 15,
+      fontWeight: '800',
+    },
+    cameraPermissionBackBtn: {
+      paddingVertical: 14,
+      marginTop: 10,
+    },
+    cameraPermissionBackBtnText: {
+      color: '#94A3B8',
+      fontSize: 14,
+      fontWeight: '600',
+    },
 
-  // Camera Live Viewfinder
-  cameraLiveTopBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-  },
-  cameraCircleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cameraLiveTitleBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(124, 58, 237, 0.8)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  cameraLiveTitleText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  cameraViewfinderContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cameraViewfinderFrame: {
-    width: '84%',
-    height: '65%',
-    position: 'relative',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
-  },
-  cornerGuide: {
-    position: 'absolute',
-    width: 24,
-    height: 24,
-    borderColor: '#A78BFA',
-  },
-  cornerTL: {
-    top: -2,
-    left: -2,
-    borderTopWidth: 4,
-    borderLeftWidth: 4,
-    borderTopLeftRadius: 16,
-  },
-  cornerTR: {
-    top: -2,
-    right: -2,
-    borderTopWidth: 4,
-    borderRightWidth: 4,
-    borderTopRightRadius: 16,
-  },
-  cornerBL: {
-    bottom: -2,
-    left: -2,
-    borderBottomWidth: 4,
-    borderLeftWidth: 4,
-    borderBottomLeftRadius: 16,
-  },
-  cornerBR: {
-    bottom: -2,
-    right: -2,
-    borderBottomWidth: 4,
-    borderRightWidth: 4,
-    borderBottomRightRadius: 16,
-  },
-  cameraGuideBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    marginTop: 18,
-  },
-  cameraGuideText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  cameraLiveBottomBar: {
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    paddingVertical: 20,
-    alignItems: 'center',
-  },
-  cameraShutterOuter: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    borderWidth: 4,
-    borderColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  cameraShutterInner: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#FFFFFF',
-  },
-  cameraShutterHintText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 8,
-  },
+    // Camera Live Viewfinder
+    cameraLiveTopBar: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    },
+    cameraCircleBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: 'rgba(255, 255, 255, 0.2)',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    cameraLiveTitleBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: 'rgba(124, 58, 237, 0.8)',
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 20,
+    },
+    cameraLiveTitleText: {
+      color: '#FFFFFF',
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    cameraViewfinderContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    cameraViewfinderFrame: {
+      width: '84%',
+      height: '65%',
+      position: 'relative',
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.35)',
+    },
+    cornerGuide: {
+      position: 'absolute',
+      width: 24,
+      height: 24,
+      borderColor: '#A78BFA',
+    },
+    cornerTL: {
+      top: -2,
+      left: -2,
+      borderTopWidth: 4,
+      borderLeftWidth: 4,
+      borderTopLeftRadius: 16,
+    },
+    cornerTR: {
+      top: -2,
+      right: -2,
+      borderTopWidth: 4,
+      borderRightWidth: 4,
+      borderTopRightRadius: 16,
+    },
+    cornerBL: {
+      bottom: -2,
+      left: -2,
+      borderBottomWidth: 4,
+      borderLeftWidth: 4,
+      borderBottomLeftRadius: 16,
+    },
+    cornerBR: {
+      bottom: -2,
+      right: -2,
+      borderBottomWidth: 4,
+      borderRightWidth: 4,
+      borderBottomRightRadius: 16,
+    },
+    cameraGuideBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: 'rgba(15, 23, 42, 0.75)',
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 20,
+      marginTop: 18,
+    },
+    cameraGuideText: {
+      color: '#FFFFFF',
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    cameraLiveBottomBar: {
+      backgroundColor: 'rgba(0, 0, 0, 0.55)',
+      paddingVertical: 20,
+      alignItems: 'center',
+    },
+    cameraShutterOuter: {
+      width: 76,
+      height: 76,
+      borderRadius: 38,
+      borderWidth: 4,
+      borderColor: '#FFFFFF',
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    },
+    cameraShutterInner: {
+      width: 60,
+      height: 60,
+      borderRadius: 30,
+      backgroundColor: '#FFFFFF',
+    },
+    cameraShutterHintText: {
+      color: '#FFFFFF',
+      fontSize: 12,
+      fontWeight: '700',
+      marginTop: 8,
+    },
 
-  // Camera Preview Screen
-  cameraPreviewTopBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: '#0F172A',
-  },
-  cameraPreviewTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  cameraPreviewImageWrapper: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 12,
-  },
-  cameraPreviewImage: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 12,
-  },
-  cameraPreviewBottomBar: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    paddingVertical: 18,
-    backgroundColor: '#0F172A',
-    gap: 12,
-  },
-  cameraRetakeBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 13,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#475569',
-    gap: 6,
-  },
-  cameraRetakeBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  cameraUsePhotoBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: COLORS.primary,
-    gap: 6,
-  },
-  cameraUsePhotoBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
+    // Camera Preview Screen
+    cameraPreviewTopBar: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      backgroundColor: '#0F172A',
+    },
+    cameraPreviewTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    cameraPreviewImageWrapper: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 12,
+    },
+    cameraPreviewImage: {
+      width: '100%',
+      height: '100%',
+      borderRadius: 12,
+    },
+    cameraPreviewBottomBar: {
+      flexDirection: 'row',
+      paddingHorizontal: 20,
+      paddingVertical: 18,
+      backgroundColor: '#0F172A',
+      gap: 12,
+    },
+    cameraRetakeBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 13,
+      borderRadius: 12,
+      borderWidth: 1.5,
+      borderColor: '#475569',
+      gap: 6,
+    },
+    cameraRetakeBtnText: {
+      color: '#FFFFFF',
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    cameraUsePhotoBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: COLORS.primary,
+      gap: 6,
+    },
+    cameraUsePhotoBtnText: {
+      color: '#FFFFFF',
+      fontSize: 14,
+      fontWeight: '800',
+    },
 
-  // Camera Info Form
-  cameraFormWrapper: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  cameraFormHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.cardBorder,
-    backgroundColor: COLORS.card,
-  },
-  cameraFormBackBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: COLORS.inputBackground,
-  },
-  cameraFormHeaderTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  cameraFormScroll: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
-  cameraFormPhotoCard: {
-    position: 'relative',
-    height: 160,
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor: '#0F172A',
-    marginBottom: 16,
-  },
-  cameraFormPhotoThumb: {
-    width: '100%',
-    height: '100%',
-  },
-  cameraFormPhotoBadge: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  cameraFormPhotoBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  cameraFormRetakeFloatBtn: {
-    position: 'absolute',
-    bottom: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(124, 58, 237, 0.85)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  cameraFormRetakeFloatText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  scannerFormLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginBottom: 6,
-  },
-  scannerFormInput: {
-    backgroundColor: COLORS.card,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: COLORS.textPrimary,
-    marginBottom: 14,
-  },
-  scannerCourseChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    backgroundColor: COLORS.card,
-  },
-  scannerCourseChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  scannerMeetingChip: {
-    width: 44,
-    height: 38,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    backgroundColor: COLORS.card,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  scannerMeetingChipActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  scannerMeetingChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  scannerMeetingChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-  },
-  scannerStorageInfoCard: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.primaryLight,
-    padding: 12,
-    borderRadius: 12,
-    gap: 10,
-    alignItems: 'flex-start',
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-    marginBottom: 10,
-  },
-  scannerStorageInfoTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.primary,
-    marginBottom: 2,
-  },
-  scannerStorageInfoDesc: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    lineHeight: 16,
-  },
-  scannerCancelBtn: {
-    flex: 1,
-    paddingVertical: 13,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    backgroundColor: COLORS.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scannerCancelBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  scannerSubmitBtn: {
-    flex: 1.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: COLORS.primary,
-    gap: 6,
-  },
-  scannerSubmitBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
+    // Camera Info Form
+    cameraFormWrapper: {
+      flex: 1,
+      backgroundColor: COLORS.background,
+    },
+    cameraFormHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: COLORS.cardBorder,
+      backgroundColor: COLORS.card,
+    },
+    cameraFormBackBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: COLORS.inputBackground,
+    },
+    cameraFormHeaderTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+    },
+    cameraFormScroll: {
+      flex: 1,
+      paddingHorizontal: 16,
+      paddingTop: 12,
+    },
+    cameraFormPhotoCard: {
+      position: 'relative',
+      height: 160,
+      borderRadius: 14,
+      overflow: 'hidden',
+      backgroundColor: '#0F172A',
+      marginBottom: 16,
+    },
+    cameraFormPhotoThumb: {
+      width: '100%',
+      height: '100%',
+    },
+    cameraFormPhotoBadge: {
+      position: 'absolute',
+      top: 10,
+      left: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: 'rgba(15, 23, 42, 0.75)',
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+    },
+    cameraFormPhotoBadgeText: {
+      color: '#FFFFFF',
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    cameraFormRetakeFloatBtn: {
+      position: 'absolute',
+      bottom: 10,
+      right: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: 'rgba(124, 58, 237, 0.85)',
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+    },
+    cameraFormRetakeFloatText: {
+      color: '#FFFFFF',
+      fontSize: 11,
+      fontWeight: '800',
+    },
+    scannerFormLabel: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+      marginBottom: 6,
+    },
+    scannerFormInput: {
+      backgroundColor: COLORS.card,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      fontSize: 14,
+      color: COLORS.textPrimary,
+      marginBottom: 14,
+    },
+    scannerCourseChip: {
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      backgroundColor: COLORS.card,
+    },
+    scannerCourseChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.textSecondary,
+    },
+    scannerMeetingChip: {
+      width: 44,
+      height: 38,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      backgroundColor: COLORS.card,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    scannerMeetingChipActive: {
+      backgroundColor: COLORS.primary,
+      borderColor: COLORS.primary,
+    },
+    scannerMeetingChipText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.textSecondary,
+    },
+    scannerMeetingChipTextActive: {
+      color: '#FFFFFF',
+      fontWeight: '800',
+    },
+    scannerStorageInfoCard: {
+      flexDirection: 'row',
+      backgroundColor: COLORS.primaryLight,
+      padding: 12,
+      borderRadius: 12,
+      gap: 10,
+      alignItems: 'flex-start',
+      borderWidth: 1,
+      borderColor: COLORS.primaryBorder,
+      marginBottom: 10,
+    },
+    scannerStorageInfoTitle: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: COLORS.primary,
+      marginBottom: 2,
+    },
+    scannerStorageInfoDesc: {
+      fontSize: 11,
+      color: COLORS.textSecondary,
+      lineHeight: 16,
+    },
+    scannerCancelBtn: {
+      flex: 1,
+      paddingVertical: 13,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      backgroundColor: COLORS.card,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scannerCancelBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: COLORS.textSecondary,
+    },
+    scannerSubmitBtn: {
+      flex: 1.5,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: COLORS.primary,
+      gap: 6,
+    },
+    scannerSubmitBtnText: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
 
-  // Full-Screen Photo Viewer
-  photoViewerTopBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-  },
-  photoViewerTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  photoViewerSubtitle: {
-    fontSize: 12,
-    color: '#94A3B8',
-    marginTop: 1,
-  },
-  photoViewerImageWrapper: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 8,
-  },
-  photoViewerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  photoViewerBottomBar: {
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-  },
-  photoViewerBottomMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  photoViewerBottomTopic: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  photoViewerNotesText: {
-    fontSize: 12,
-    color: '#CBD5E1',
-    lineHeight: 18,
-    marginBottom: 8,
-  },
-  photoViewerStorageBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 2,
-  },
-  photoViewerStorageText: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '600',
-  },
+    // Full-Screen Photo Viewer
+    photoViewerTopBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    },
+    photoViewerTitle: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    photoViewerSubtitle: {
+      fontSize: 12,
+      color: '#94A3B8',
+      marginTop: 1,
+    },
+    photoViewerImageWrapper: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 8,
+    },
+    photoViewerImage: {
+      width: '100%',
+      height: '100%',
+    },
+    photoViewerBottomBar: {
+      backgroundColor: 'rgba(15, 23, 42, 0.95)',
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+    },
+    photoViewerBottomMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 6,
+    },
+    photoViewerBottomTopic: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '700',
+      color: '#FFFFFF',
+    },
+    photoViewerNotesText: {
+      fontSize: 12,
+      color: '#CBD5E1',
+      lineHeight: 18,
+      marginBottom: 8,
+    },
+    photoViewerStorageBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 2,
+    },
+    photoViewerStorageText: {
+      fontSize: 11,
+      color: '#64748B',
+      fontWeight: '600',
+    },
 
-  // Floating Toast for Shake to Refresh
-  shakeFloatingToast: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    zIndex: 9999,
-    backgroundColor: '#0F172AEB',
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  shakeFloatingToastText: {
-    flex: 1,
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
-  },
+    // Floating Toast for Shake to Refresh
+    shakeFloatingToast: {
+      position: 'absolute',
+      left: 20,
+      right: 20,
+      zIndex: 9999,
+      backgroundColor: '#0F172AEB',
+      borderRadius: 14,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 8,
+      elevation: 8,
+      borderWidth: 1,
+      borderColor: '#334155',
+    },
+    shakeFloatingToastText: {
+      flex: 1,
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '700',
+      lineHeight: 18,
+    },
 
-  // =================================================================
-  // WEEK 8 – ANGGOTA 3: Edit Profile Modal & Profile Card Styles
-  // =================================================================
-  editProfilePillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EEF2FF',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-  },
-  editProfilePillBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#4F46E5',
-  },
-  editProfileContainer: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  editProfileHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
-  },
-  editProfileHeaderBtn: {
-    padding: 6,
-  },
-  editProfileHeaderTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  editProfileSaveBtn: {
-    backgroundColor: '#4F46E5',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 8,
-    minWidth: 64,
-    alignItems: 'center',
-  },
-  editProfileSaveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  editProfileAvatarSection: {
-    alignItems: 'center',
-    marginVertical: 18,
-  },
-  editProfileAvatarWrapper: {
-    position: 'relative',
-  },
-  editProfileAvatarImage: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
-    borderWidth: 3,
-    borderColor: '#4F46E5',
-  },
-  editProfileAvatarPlaceholder: {
-    width: 104,
-    height: 104,
-    borderRadius: 52,
-    backgroundColor: '#EEF2FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 3,
-    borderColor: '#4F46E5',
-  },
-  editProfileAvatarPlaceholderText: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: '#4F46E5',
-  },
-  editProfileAvatarBadge: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    backgroundColor: '#4F46E5',
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  editProfileChangePhotoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    backgroundColor: '#EEF2FF',
-    borderRadius: 20,
-  },
-  editProfileChangePhotoBtnText: {
-    color: '#4F46E5',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  editProfilePreviewBadge: {
-    marginTop: 6,
-    fontSize: 12,
-    color: '#059669',
-    fontWeight: '600',
-  },
-  editProfileFormGroup: {
-    marginBottom: 16,
-  },
-  editProfileSectionHeader: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.primary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: 12,
-    marginTop: 8,
-    paddingBottom: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.primaryLight,
-  },
-  editProfileLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 6,
-  },
-  editProfileInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14,
-    color: '#0F172A',
-  },
-  editProfileHelperText: {
-    fontSize: 11,
-    color: '#94A3B8',
-    marginTop: 4,
-    lineHeight: 15,
-  },
-  editProfileMainSubmitBtn: {
-    backgroundColor: '#4F46E5',
-    paddingVertical: 14,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  editProfileMainSubmitBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  editProfileCancelBtn: {
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editProfileCancelBtnText: {
-    color: '#475569',
-    fontSize: 14,
-    fontWeight: '600',
-  },
+    // =================================================================
+    // WEEK 8 – ANGGOTA 3: Edit Profile Modal & Profile Card Styles
+    // =================================================================
+    editProfilePillBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: COLORS.primaryLight,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: COLORS.primaryBorder,
+    },
+    editProfilePillBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: COLORS.primary,
+    },
+    editProfileContainer: {
+      flex: 1,
+      backgroundColor: COLORS.background,
+    },
+    editProfileHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: COLORS.cardBorder,
+      backgroundColor: COLORS.card,
+    },
+    editProfileHeaderBtn: {
+      padding: 6,
+    },
+    editProfileHeaderTitle: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+    },
+    editProfileSaveBtn: {
+      backgroundColor: COLORS.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 8,
+      minWidth: 64,
+      alignItems: 'center',
+    },
+    editProfileSaveBtnText: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    editProfileAvatarSection: {
+      alignItems: 'center',
+      marginVertical: 18,
+    },
+    editProfileAvatarWrapper: {
+      position: 'relative',
+    },
+    editProfileAvatarImage: {
+      width: 104,
+      height: 104,
+      borderRadius: 52,
+      borderWidth: 3,
+      borderColor: COLORS.primary,
+    },
+    editProfileAvatarPlaceholder: {
+      width: 104,
+      height: 104,
+      borderRadius: 52,
+      backgroundColor: COLORS.primaryLight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 3,
+      borderColor: COLORS.primary,
+    },
+    editProfileAvatarPlaceholderText: {
+      fontSize: 32,
+      fontWeight: '800',
+      color: COLORS.primary,
+    },
+    editProfileAvatarBadge: {
+      position: 'absolute',
+      bottom: 0,
+      right: 0,
+      backgroundColor: COLORS.primary,
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 2,
+      borderColor: COLORS.card,
+    },
+    editProfileChangePhotoBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginTop: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      backgroundColor: COLORS.primaryLight,
+      borderRadius: 20,
+    },
+    editProfileChangePhotoBtnText: {
+      color: COLORS.primary,
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    editProfilePreviewBadge: {
+      marginTop: 6,
+      fontSize: 12,
+      color: COLORS.emerald,
+      fontWeight: '600',
+    },
+    editProfileFormGroup: {
+      marginBottom: 16,
+    },
+    editProfileSectionHeader: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: COLORS.primary,
+      textTransform: 'uppercase',
+      letterSpacing: 0.8,
+      marginBottom: 12,
+      marginTop: 8,
+      paddingBottom: 6,
+      borderBottomWidth: 1,
+      borderBottomColor: COLORS.primaryLight,
+    },
+    editProfileLabel: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: COLORS.textPrimary,
+      marginBottom: 6,
+    },
+    editProfileInput: {
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      fontSize: 14,
+      color: COLORS.textPrimary,
+    },
+    editProfileHelperText: {
+      fontSize: 11,
+      color: COLORS.textMuted,
+      marginTop: 4,
+      lineHeight: 15,
+    },
+    editProfileMainSubmitBtn: {
+      backgroundColor: COLORS.primary,
+      paddingVertical: 14,
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    editProfileMainSubmitBtnText: {
+      color: '#FFFFFF',
+      fontSize: 15,
+      fontWeight: '700',
+    },
+    editProfileCancelBtn: {
+      paddingVertical: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    editProfileCancelBtnText: {
+      color: COLORS.textSecondary,
+      fontSize: 14,
+      fontWeight: '600',
+    },
 
-  // =================================================================
-  // WEEK 10 STYLES: Lokasi Belajar – GPS, Maps, Geocoding, Geofencing
-  // =================================================================
+    // =================================================================
+    // WEEK 10 STYLES: Lokasi Belajar – GPS, Maps, Geocoding, Geofencing
+    // =================================================================
 
-  // Permission Screen
-  locPermCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 20,
-    padding: 24,
-    marginHorizontal: 16,
-    marginTop: 8,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  locPermIconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  locPermTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginBottom: 10,
-    textAlign: 'center',
-  },
-  locPermDesc: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 10,
-  },
-  locPermInfo: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: 16,
-    fontStyle: 'italic',
-  },
-  locPermDeniedBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: COLORS.amberLight,
-    borderRadius: 10,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    marginBottom: 16,
-    width: '100%',
-  },
-  locPermDeniedText: {
-    flex: 1,
-    fontSize: 12,
-    color: '#92400E',
-    lineHeight: 18,
-  },
-  locPermGrantBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.primary,
-    borderRadius: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    width: '100%',
-    justifyContent: 'center',
-  },
-  locPermGrantBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
-  },
+    // Permission Screen
+    locPermCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 20,
+      padding: 24,
+      marginHorizontal: 16,
+      marginTop: 8,
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      shadowColor: '#000',
+      shadowOpacity: 0.05,
+      shadowRadius: 8,
+      elevation: 2,
+    },
+    locPermIconCircle: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: COLORS.primaryLight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 16,
+    },
+    locPermTitle: {
+      fontSize: 18,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+      marginBottom: 10,
+      textAlign: 'center',
+    },
+    locPermDesc: {
+      fontSize: 13,
+      color: COLORS.textSecondary,
+      textAlign: 'center',
+      lineHeight: 20,
+      marginBottom: 10,
+    },
+    locPermInfo: {
+      fontSize: 12,
+      color: COLORS.textMuted,
+      textAlign: 'center',
+      lineHeight: 18,
+      marginBottom: 16,
+      fontStyle: 'italic',
+    },
+    locPermDeniedBox: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      backgroundColor: COLORS.amberLight,
+      borderRadius: 10,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: '#FDE68A',
+      marginBottom: 16,
+      width: '100%',
+    },
+    locPermDeniedText: {
+      flex: 1,
+      fontSize: 12,
+      color: '#92400E',
+      lineHeight: 18,
+    },
+    locPermGrantBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: COLORS.primary,
+      borderRadius: 14,
+      paddingVertical: 14,
+      paddingHorizontal: 24,
+      width: '100%',
+      justifyContent: 'center',
+    },
+    locPermGrantBtnText: {
+      color: '#FFFFFF',
+      fontSize: 15,
+      fontWeight: '700',
+    },
 
-  // Section Cards
-  locSectionCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 16,
-    padding: 16,
-    marginHorizontal: 16,
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  locSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 14,
-  },
-  locSectionIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  locSectionTitle: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  locStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 20,
-  },
-  locStatusPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
+    // Section Cards
+    locSectionCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: 16,
+      padding: 16,
+      marginHorizontal: 16,
+      marginTop: 12,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+      shadowColor: '#000',
+      shadowOpacity: 0.04,
+      shadowRadius: 6,
+      elevation: 1,
+    },
+    locSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginBottom: 14,
+    },
+    locSectionIconCircle: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    locSectionTitle: {
+      flex: 1,
+      fontSize: 15,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+    },
+    locStatusPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 20,
+    },
+    locStatusPillText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
 
-  // Loading & Error
-  locLoadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 12,
-  },
-  locLoadingText: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-  },
-  locErrorBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: COLORS.roseLight,
-    borderRadius: 10,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    marginBottom: 10,
-  },
-  locErrorText: {
-    flex: 1,
-    fontSize: 12,
-    color: COLORS.rose,
-    lineHeight: 18,
-  },
-  locEmptyState: {
-    alignItems: 'center',
-    paddingVertical: 20,
-    gap: 8,
-  },
-  locEmptyText: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  locEmptyInlineText: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    paddingVertical: 8,
-  },
+    // Loading & Error
+    locLoadingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 12,
+    },
+    locLoadingText: {
+      fontSize: 13,
+      color: COLORS.textSecondary,
+    },
+    locErrorBox: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      backgroundColor: COLORS.roseLight,
+      borderRadius: 10,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: '#FECACA',
+      marginBottom: 10,
+    },
+    locErrorText: {
+      flex: 1,
+      fontSize: 12,
+      color: COLORS.rose,
+      lineHeight: 18,
+    },
+    locEmptyState: {
+      alignItems: 'center',
+      paddingVertical: 20,
+      gap: 8,
+    },
+    locEmptyText: {
+      fontSize: 13,
+      color: COLORS.textMuted,
+      textAlign: 'center',
+      lineHeight: 18,
+    },
+    locEmptyInlineText: {
+      fontSize: 13,
+      color: COLORS.textMuted,
+      paddingVertical: 8,
+    },
 
-  // Coordinate Grid
-  locCoordGrid: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 14,
-    alignItems: 'center',
-  },
-  locCoordItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  locCoordDivider: {
-    width: 1,
-    height: 36,
-    backgroundColor: COLORS.cardBorder,
-  },
-  locCoordLabel: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  locCoordValue: {
-    fontSize: 13,
-    color: COLORS.textPrimary,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  locRefreshBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.primary,
-    borderRadius: 12,
-    paddingVertical: 11,
-  },
-  locRefreshBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
+    // Coordinate Grid
+    locCoordGrid: {
+      flexDirection: 'row',
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 14,
+      alignItems: 'center',
+    },
+    locCoordItem: {
+      flex: 1,
+      alignItems: 'center',
+    },
+    locCoordDivider: {
+      width: 1,
+      height: 36,
+      backgroundColor: COLORS.cardBorder,
+    },
+    locCoordLabel: {
+      fontSize: 11,
+      color: COLORS.textMuted,
+      fontWeight: '600',
+      marginBottom: 2,
+    },
+    locCoordValue: {
+      fontSize: 13,
+      color: COLORS.textPrimary,
+      fontWeight: '800',
+      letterSpacing: 0.5,
+    },
+    locRefreshBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: COLORS.primary,
+      borderRadius: 12,
+      paddingVertical: 11,
+    },
+    locRefreshBtnText: {
+      color: '#FFFFFF',
+      fontSize: 14,
+      fontWeight: '700',
+    },
 
-  // Map
-  locMapContainer: {
-    borderRadius: 14,
-    overflow: 'hidden',
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  locMap: {
-    width: '100%',
-    height: 240,
-  },
-  locMapPlaceholder: {
-    height: 180,
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginBottom: 10,
-  },
-  locMapPlaceholderText: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    paddingHorizontal: 24,
-    lineHeight: 18,
-  },
-  locCenterMapBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    justifyContent: 'center',
-    paddingVertical: 9,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.primary,
-  },
-  locCenterMapBtnText: {
-    fontSize: 13,
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
+    // Map
+    locMapContainer: {
+      borderRadius: 14,
+      overflow: 'hidden',
+      marginBottom: 10,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    locMap: {
+      width: '100%',
+      height: 240,
+    },
+    locMapPlaceholder: {
+      height: 180,
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+      marginBottom: 10,
+    },
+    locMapPlaceholderText: {
+      fontSize: 13,
+      color: COLORS.textMuted,
+      textAlign: 'center',
+      paddingHorizontal: 24,
+      lineHeight: 18,
+    },
+    locCenterMapBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      justifyContent: 'center',
+      paddingVertical: 9,
+      borderRadius: 10,
+      borderWidth: 1.5,
+      borderColor: COLORS.primary,
+    },
+    locCenterMapBtnText: {
+      fontSize: 13,
+      color: COLORS.primary,
+      fontWeight: '700',
+    },
 
-  // Address
-  locAddressBox: {
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 12,
-    padding: 12,
-    gap: 8,
-  },
-  locAddressRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  locAddressValue: {
-    flex: 1,
-    fontSize: 13,
-    color: COLORS.textPrimary,
-    lineHeight: 18,
-  },
+    // Address
+    locAddressBox: {
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 12,
+      padding: 12,
+      gap: 8,
+    },
+    locAddressRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+    },
+    locAddressValue: {
+      flex: 1,
+      fontSize: 13,
+      color: COLORS.textPrimary,
+      lineHeight: 18,
+    },
 
-  // Geofencing
-  locGeofenceDesc: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  locGeofenceItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  locGeofenceItemActive: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emeraldLight,
-  },
-  locGeofenceItemLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  locGeofenceStatusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginTop: 4,
-  },
-  locGeofenceName: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginBottom: 2,
-  },
-  locGeofenceInfo: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginBottom: 4,
-  },
-  locGeofenceStatusPill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 20,
-    marginTop: 2,
-  },
-  locGeofenceStatusText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  locGeofenceDeleteBtn: {
-    padding: 8,
-    marginLeft: 4,
-  },
-  locAddGeofenceBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: COLORS.primary,
-    borderStyle: 'dashed',
-    marginTop: 4,
-    justifyContent: 'center',
-  },
-  locAddGeofenceBtnText: {
-    fontSize: 13,
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
-  locAddGeofenceForm: {
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: 14,
-    padding: 14,
-    marginTop: 10,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-  },
-  locAddGeofenceFormTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
-    marginBottom: 2,
-  },
-  locGeofenceInput: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14,
-    color: COLORS.textPrimary,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  locGeofenceSaveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: COLORS.primary,
-    borderRadius: 12,
-    paddingVertical: 11,
-  },
-  locGeofenceSaveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  locGeofenceCancelBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 12,
-    paddingVertical: 11,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-  },
-  locGeofenceCancelBtnText: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
+    // Geofencing
+    locGeofenceDesc: {
+      fontSize: 13,
+      color: COLORS.textSecondary,
+      lineHeight: 18,
+      marginBottom: 12,
+    },
+    locGeofenceItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 8,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    locGeofenceItemActive: {
+      borderColor: COLORS.emerald,
+      backgroundColor: COLORS.emeraldLight,
+    },
+    locGeofenceItemLeft: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+    },
+    locGeofenceStatusDot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      marginTop: 4,
+    },
+    locGeofenceName: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: COLORS.textPrimary,
+      marginBottom: 2,
+    },
+    locGeofenceInfo: {
+      fontSize: 11,
+      color: COLORS.textMuted,
+      marginBottom: 4,
+    },
+    locGeofenceStatusPill: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 20,
+      marginTop: 2,
+    },
+    locGeofenceStatusText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    locGeofenceDeleteBtn: {
+      padding: 8,
+      marginLeft: 4,
+    },
+    locAddGeofenceBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      borderWidth: 1.5,
+      borderColor: COLORS.primary,
+      borderStyle: 'dashed',
+      marginTop: 4,
+      justifyContent: 'center',
+    },
+    locAddGeofenceBtnText: {
+      fontSize: 13,
+      color: COLORS.primary,
+      fontWeight: '700',
+    },
+    locAddGeofenceForm: {
+      backgroundColor: COLORS.primaryLight,
+      borderRadius: 14,
+      padding: 14,
+      marginTop: 10,
+      gap: 10,
+      borderWidth: 1,
+      borderColor: COLORS.primaryBorder,
+    },
+    locAddGeofenceFormTitle: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: COLORS.primaryDark,
+      marginBottom: 2,
+    },
+    locGeofenceInput: {
+      backgroundColor: COLORS.card,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      fontSize: 14,
+      color: COLORS.textPrimary,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    locGeofenceSaveBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: COLORS.primary,
+      borderRadius: 12,
+      paddingVertical: 11,
+    },
+    locGeofenceSaveBtnText: {
+      color: '#FFFFFF',
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    locGeofenceCancelBtn: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 12,
+      paddingVertical: 11,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
+    },
+    locGeofenceCancelBtnText: {
+      color: COLORS.textSecondary,
+      fontSize: 14,
+      fontWeight: '600',
+    },
 
-  // Battery Info
-  locBatteryInfo: {
-    fontSize: 13,
-    color: COLORS.primaryDark,
-    lineHeight: 22,
-  },
+    // Battery Info
+    locBatteryInfo: {
+      fontSize: 13,
+      color: COLORS.primaryDark,
+      lineHeight: 22,
+    },
 
-});
+  });
+}
