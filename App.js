@@ -38,6 +38,21 @@ import * as Notifications from 'expo-notifications';
 import MapView, { Marker, Circle } from 'react-native-maps';
 
 // =================================================================
+// WEEK 11 – ANGGOTA 3: Notification Handler (Module Level)
+// Harus diatur di luar komponen agar notifikasi foreground dapat
+// ditangani meskipun aplikasi sedang di latar depan.
+// =================================================================
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+// =================================================================
 // 1. DESIGN SYSTEM: COLOR PALETTE & TOKENS (STUDYMATE IDENTITY)
 // =================================================================
 const COLORS = {
@@ -759,7 +774,7 @@ const StatCard = ({ title, value, subtitle, icon, iconColor, bgColor, cardWidth 
   </View>
 );
 
-// Material Card Component (Anggota 2)
+// Material Card Component (Anggota 2 & Week 7 Upgrade)
 const MaterialCard = ({
   material,
   onPress,
@@ -767,9 +782,12 @@ const MaterialCard = ({
   onOpenAi,
   onOpenNotes,
   onDelete,
+  onPreviewImage,
 }) => {
   const getFileBadge = (type) => {
     switch (type) {
+      case 'SCAN':
+        return { color: '#7C3AED', bg: '#EDE9FE', icon: 'camera' };
       case 'PDF':
         return { color: COLORS.rose, bg: COLORS.roseLight, icon: 'document-text' };
       case 'PPT':
@@ -788,7 +806,7 @@ const MaterialCard = ({
       <View style={styles.materialCardTop}>
         <View style={styles.materialMetaRow}>
           <Badge
-            label={material.fileType}
+            label={material.fileType === 'SCAN' ? 'SCAN HP' : material.fileType}
             color={badgeInfo.color}
             bg={badgeInfo.bg}
             icon={badgeInfo.icon}
@@ -831,8 +849,45 @@ const MaterialCard = ({
         </Text>
       </TouchableOpacity>
 
+      {/* WEEK 7 – Smart Material Scanner: Thumbnail Preview for Scanned Photos */}
+      {material.imageUri && (
+        <TouchableOpacity
+          style={styles.materialPhotoThumbBox}
+          onPress={() => (onPreviewImage ? onPreviewImage(material) : onPress(material))}
+          activeOpacity={0.85}
+        >
+          <Image
+            source={{ uri: material.imageUri }}
+            style={styles.materialPhotoThumbImage}
+            resizeMode="cover"
+          />
+          <View style={styles.materialPhotoThumbOverlay}>
+            <View style={styles.materialPhotoThumbBadge}>
+              <Ionicons name="camera" size={12} color="#FFFFFF" />
+              <Text style={styles.materialPhotoThumbBadgeText}>Hasil Scan Kamera</Text>
+            </View>
+            <View style={styles.materialPhotoExpandBtn}>
+              <Ionicons name="expand-outline" size={14} color="#FFFFFF" />
+              <Text style={styles.materialPhotoExpandText}>Buka Foto</Text>
+            </View>
+          </View>
+        </TouchableOpacity>
+      )}
+
       {/* Action Footer */}
       <View style={styles.materialCardFooter}>
+        {/* WEEK 7: Buka Foto Button jika ada foto scan */}
+        {material.imageUri && (
+          <TouchableOpacity
+            style={styles.actionPillScan}
+            onPress={() => onPreviewImage && onPreviewImage(material)}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="image-outline" size={13} color="#7C3AED" />
+            <Text style={styles.actionPillScanText}>Lihat Foto</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity
           style={styles.actionPillAi}
           onPress={() => onOpenAi(material)}
@@ -1000,7 +1055,88 @@ const TaskItem = ({ task, onToggle, onDelete }) => (
   </View>
 );
 
-// Empty State View
+// =================================================================
+// WEEK 6 – ANGGOTA 2: UI STATE COMPONENTS (Loading, Success, Error, Empty, Offline)
+// =================================================================
+
+/**
+ * OfflineBanner:
+ * Indikator di bagian atas layar ketika perangkat tidak terhubung ke jaringan
+ * atau server XAMPP tidak dapat dijangkau. Menyediakan tombol "Coba Lagi".
+ */
+const OfflineBanner = ({ isOffline, onRetry, isRetrying }) => {
+  if (!isOffline) return null;
+  return (
+    <View style={styles.offlineBannerContainer}>
+      <Ionicons name="cloud-offline-outline" size={20} color="#D97706" />
+      <View style={{ flex: 1, marginHorizontal: 10 }}>
+        <Text style={styles.offlineBannerTitle}>Mode Offline Aktif</Text>
+        <Text style={styles.offlineBannerSubtitle}>
+          Koneksi server terputus. Menampilkan data dari penyimpanan lokal perangkat.
+        </Text>
+      </View>
+      {onRetry && (
+        <TouchableOpacity
+          style={styles.offlineRetryButton}
+          onPress={onRetry}
+          disabled={isRetrying}
+          activeOpacity={0.7}
+        >
+          {isRetrying ? (
+            <ActivityIndicator size="small" color="#D97706" />
+          ) : (
+            <Text style={styles.offlineRetryText}>Cek Ulang</Text>
+          )}
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+};
+
+/**
+ * ApiErrorCard:
+ * Kondisi UI Error ketika request gagal, menampilkan pesan ramah pengguna
+ * dan tombol "Coba Lagi" (Retry) untuk mengulang pengambilan data.
+ */
+const ApiErrorCard = ({ title = 'Gagal Memuat Data', message, onRetry, isRetrying }) => (
+  <View style={styles.apiErrorCardContainer}>
+    <View style={styles.apiErrorIconCircle}>
+      <Ionicons name="alert-circle-outline" size={32} color={COLORS.rose} />
+    </View>
+    <Text style={styles.apiErrorTitle}>{title}</Text>
+    <Text style={styles.apiErrorMessage}>{message}</Text>
+    {onRetry && (
+      <TouchableOpacity
+        style={styles.apiErrorRetryButton}
+        onPress={onRetry}
+        disabled={isRetrying}
+        activeOpacity={0.8}
+      >
+        {isRetrying ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <>
+            <Ionicons name="refresh-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+            <Text style={styles.apiErrorRetryText}>Coba Lagi</Text>
+          </>
+        )}
+      </TouchableOpacity>
+    )}
+  </View>
+);
+
+/**
+ * InlineLoadingIndicator:
+ * Kondisi UI Loading saat aplikasi sedang memproses atau mengambil data.
+ */
+const InlineLoadingIndicator = ({ message = 'Memuat data perkuliahan...' }) => (
+  <View style={styles.inlineLoadingContainer}>
+    <ActivityIndicator size="small" color={COLORS.primary} />
+    <Text style={styles.inlineLoadingText}>{message}</Text>
+  </View>
+);
+
+// Empty State View (Kondisi UI Empty: data kosong tetapi request berhasil)
 const EmptyState = ({ title, subtitle, icon, actionText, onAction }) => (
   <View style={styles.emptyContainer}>
     <View style={styles.emptyIconCircle}>
@@ -1015,6 +1151,508 @@ const EmptyState = ({ title, subtitle, icon, actionText, onAction }) => (
     )}
   </View>
 );
+
+// =================================================================
+// WEEK 10 – LocationScreen: Komponen React proper (bukan render func)
+// Menerima semua state & handler dari StudyMateApp sebagai props.
+// useRef dan useEffect dipanggil di dalam komponen ini (Rules of Hooks OK).
+// =================================================================
+function LocationScreen({
+  scrollContentPaddingBottom,
+  unreadNotifCount,
+  onOpenNotif,
+  locationPermStatus,
+  currentLocation,
+  isLocationLoading,
+  locationError,
+  reverseAddress,
+  isGeocodingLoading,
+  geofences,
+  geofenceStatuses,
+  isAddGeofenceVisible,
+  newGeofenceName,
+  newGeofenceRadius,
+  onSetNewGeofenceName,
+  onSetNewGeofenceRadius,
+  onSetIsAddGeofenceVisible,
+  onRequestPermission,
+  onGetCurrentLocation,
+  onAddGeofence,
+  onDeleteGeofence,
+  calculateDistance,
+  apiUserId,
+  onLoadGeofences,
+  onStartLocationWatch,
+  onStopLocationWatch,
+}) {
+  // ── useRef untuk MapView (sah di dalam komponen React) ────────
+  const mapRef = useRef(null);
+
+  // ── useEffect: inisialisasi saat komponen mount ───────────────
+  // Dijalankan ketika tab Lokasi dibuka (mount) dan dibersihkan saat unmount.
+  // BATTERY OPTIMIZATION: watch position hanya aktif di tab ini.
+  useEffect(() => {
+    let mounted = true;
+    const init = async () => {
+      if (!mounted) return;
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (!mounted) return;
+        // Update permission status di parent via handler
+        if (status === 'granted' && !currentLocation) {
+          await onGetCurrentLocation();
+        } else if (status !== 'granted') {
+          // Trigger cek permission agar UI permission screen terupdate
+          await onRequestPermission().catch(() => { });
+        }
+      } catch (_) { }
+      if (apiUserId && mounted) {
+        await onLoadGeofences(apiUserId);
+      }
+      if (mounted) await onStartLocationWatch();
+    };
+    init();
+    return () => {
+      mounted = false;
+      onStopLocationWatch();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const hasLocation = currentLocation !== null;
+
+  // ── Permission belum diberikan ────────────────────────────────
+  if (locationPermStatus !== 'granted') {
+    return (
+      <ScrollView
+        style={styles.screenContainer}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollContentPaddingBottom }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <AppHeader
+          title="Lokasi Belajar"
+          subtitle="GPS, Peta & Area Studi"
+          unreadCount={unreadNotifCount}
+          onOpenNotif={onOpenNotif}
+        />
+
+        <View style={styles.locPermCard}>
+          <View style={styles.locPermIconCircle}>
+            <Ionicons name="location" size={36} color={COLORS.primary} />
+          </View>
+          <Text style={styles.locPermTitle}>Izin Lokasi Diperlukan</Text>
+          <Text style={styles.locPermDesc}>
+            StudyMate membutuhkan akses lokasi untuk menampilkan posisi kamu pada peta,
+            mengetahui alamat sekitar, dan mendeteksi area kampus atau lokasi belajar yang ditentukan.
+          </Text>
+          <Text style={styles.locPermInfo}>
+            Izin ini hanya digunakan selama aplikasi aktif (foreground). Lokasi tidak dipantau di latar belakang.
+          </Text>
+
+          {locationPermStatus === 'denied' && (
+            <View style={styles.locPermDeniedBox}>
+              <Ionicons name="warning-outline" size={16} color={COLORS.amber} />
+              <Text style={styles.locPermDeniedText}>
+                Izin ditolak. Buka Pengaturan HP → Aplikasi → StudyMate → Izin → Lokasi.
+              </Text>
+            </View>
+          )}
+
+          {locationError ? (
+            <View style={[styles.locPermDeniedBox, { borderColor: COLORS.rose, backgroundColor: COLORS.roseLight }]}>
+              <Ionicons name="alert-circle-outline" size={16} color={COLORS.rose} />
+              <Text style={[styles.locPermDeniedText, { color: COLORS.rose }]}>{locationError}</Text>
+            </View>
+          ) : null}
+
+          <TouchableOpacity
+            style={styles.locPermGrantBtn}
+            onPress={onRequestPermission}
+            activeOpacity={0.8}
+            disabled={isLocationLoading}
+          >
+            {isLocationLoading
+              ? <ActivityIndicator size="small" color="#FFFFFF" />
+              : <Ionicons name="shield-checkmark" size={18} color="#FFFFFF" />
+            }
+            <Text style={styles.locPermGrantBtnText}>
+              {isLocationLoading ? 'Memproses...' : 'Izinkan Akses Lokasi'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // ── Permission diberikan – tampilkan fitur penuh ──────────────
+  return (
+    <ScrollView
+      style={styles.screenContainer}
+      contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollContentPaddingBottom }]}
+      showsVerticalScrollIndicator={false}
+      nestedScrollEnabled
+    >
+      <AppHeader
+        title="Lokasi Belajar"
+        subtitle="GPS, Peta & Area Studi"
+        unreadCount={unreadNotifCount}
+        onOpenNotif={onOpenNotif}
+      />
+
+      {/* ── TASK 01: GPS LOCATION ─────────────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.primaryLight }]}>
+            <Ionicons name="navigate" size={18} color={COLORS.primary} />
+          </View>
+          <Text style={styles.locSectionTitle}>Lokasi Saat Ini</Text>
+          <View style={[styles.locStatusPill, { backgroundColor: COLORS.emeraldLight }]}>
+            <Ionicons name="checkmark-circle" size={12} color={COLORS.emerald} />
+            <Text style={[styles.locStatusPillText, { color: COLORS.emerald }]}>GPS Aktif</Text>
+          </View>
+        </View>
+
+        {isLocationLoading ? (
+          <View style={styles.locLoadingRow}>
+            <ActivityIndicator size="small" color={COLORS.primary} />
+            <Text style={styles.locLoadingText}>Mengambil lokasi GPS...</Text>
+          </View>
+        ) : null}
+
+        {locationError && !isLocationLoading ? (
+          <View style={styles.locErrorBox}>
+            <Ionicons name="alert-circle-outline" size={16} color={COLORS.rose} />
+            <Text style={styles.locErrorText}>{locationError}</Text>
+          </View>
+        ) : null}
+
+        {!hasLocation && !isLocationLoading && !locationError ? (
+          <View style={styles.locEmptyState}>
+            <Ionicons name="location-outline" size={32} color={COLORS.textMuted} />
+            <Text style={styles.locEmptyText}>Lokasi belum diambil. Tekan "Perbarui Lokasi" untuk mulai.</Text>
+          </View>
+        ) : null}
+
+        {hasLocation ? (
+          <View style={styles.locCoordGrid}>
+            <View style={styles.locCoordItem}>
+              <Text style={styles.locCoordLabel}>Latitude</Text>
+              <Text style={styles.locCoordValue}>{currentLocation.latitude.toFixed(6)}°</Text>
+            </View>
+            <View style={styles.locCoordDivider} />
+            <View style={styles.locCoordItem}>
+              <Text style={styles.locCoordLabel}>Longitude</Text>
+              <Text style={styles.locCoordValue}>{currentLocation.longitude.toFixed(6)}°</Text>
+            </View>
+            <View style={styles.locCoordDivider} />
+            <View style={styles.locCoordItem}>
+              <Text style={styles.locCoordLabel}>Accuracy</Text>
+              <Text style={styles.locCoordValue}>
+                {currentLocation.accuracy ? `±${Math.round(currentLocation.accuracy)} m` : 'N/A'}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        <TouchableOpacity
+          style={styles.locRefreshBtn}
+          onPress={onGetCurrentLocation}
+          activeOpacity={0.8}
+          disabled={isLocationLoading}
+        >
+          <Ionicons name="refresh" size={16} color="#FFFFFF" />
+          <Text style={styles.locRefreshBtnText}>Perbarui Lokasi</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* ── TASK 02: MAP ──────────────────────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.secondaryLight }]}>
+            <Ionicons name="map" size={18} color={COLORS.secondary} />
+          </View>
+          <Text style={styles.locSectionTitle}>Peta Lokasi</Text>
+        </View>
+
+        {!hasLocation ? (
+          <View style={styles.locMapPlaceholder}>
+            <Ionicons name="map-outline" size={40} color={COLORS.textMuted} />
+            <Text style={styles.locMapPlaceholderText}>Ambil lokasi GPS terlebih dahulu untuk menampilkan peta.</Text>
+          </View>
+        ) : (
+          <View>
+            <View style={styles.locMapContainer}>
+              <MapView
+                ref={mapRef}
+                style={styles.locMap}
+                initialRegion={{
+                  latitude: currentLocation.latitude,
+                  longitude: currentLocation.longitude,
+                  latitudeDelta: 0.005,
+                  longitudeDelta: 0.005,
+                }}
+                region={{
+                  latitude: currentLocation.latitude,
+                  longitude: currentLocation.longitude,
+                  latitudeDelta: 0.005,
+                  longitudeDelta: 0.005,
+                }}
+                showsUserLocation={false}
+                showsMyLocationButton={false}
+                showsCompass
+                loadingEnabled
+              >
+                <Marker
+                  coordinate={{ latitude: currentLocation.latitude, longitude: currentLocation.longitude }}
+                  title="Posisi Kamu"
+                  description={`${currentLocation.latitude.toFixed(5)}, ${currentLocation.longitude.toFixed(5)}`}
+                  pinColor={COLORS.primary}
+                />
+
+                {currentLocation.accuracy ? (
+                  <Circle
+                    center={{ latitude: currentLocation.latitude, longitude: currentLocation.longitude }}
+                    radius={currentLocation.accuracy}
+                    strokeColor="rgba(79,70,229,0.4)"
+                    fillColor="rgba(79,70,229,0.08)"
+                  />
+                ) : null}
+
+                {geofences.map((fence) => (
+                  <React.Fragment key={fence.id}>
+                    <Marker
+                      coordinate={{ latitude: fence.latitude, longitude: fence.longitude }}
+                      title={fence.name}
+                      description={`Radius: ${fence.radius} m`}
+                      pinColor={geofenceStatuses[fence.id] === 'inside' ? '#10B981' : '#F59E0B'}
+                    />
+                    <Circle
+                      center={{ latitude: fence.latitude, longitude: fence.longitude }}
+                      radius={fence.radius}
+                      strokeColor={geofenceStatuses[fence.id] === 'inside' ? 'rgba(16,185,129,0.6)' : 'rgba(245,158,11,0.6)'}
+                      fillColor={geofenceStatuses[fence.id] === 'inside' ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.08)'}
+                    />
+                  </React.Fragment>
+                ))}
+              </MapView>
+            </View>
+
+            <TouchableOpacity
+              style={styles.locCenterMapBtn}
+              onPress={() => {
+                if (mapRef.current && currentLocation) {
+                  mapRef.current.animateToRegion({
+                    latitude: currentLocation.latitude,
+                    longitude: currentLocation.longitude,
+                    latitudeDelta: 0.005,
+                    longitudeDelta: 0.005,
+                  }, 500);
+                }
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="locate" size={16} color={COLORS.primary} />
+              <Text style={styles.locCenterMapBtnText}>Pusatkan ke Lokasi Saya</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* ── TASK 03A: REVERSE GEOCODING ───────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.accentLight }]}>
+            <Ionicons name="pin" size={18} color={COLORS.accent} />
+          </View>
+          <Text style={styles.locSectionTitle}>Alamat Saat Ini</Text>
+          {isGeocodingLoading ? (
+            <ActivityIndicator size="small" color={COLORS.accent} style={{ marginLeft: 8 }} />
+          ) : null}
+        </View>
+
+        {!hasLocation && !isGeocodingLoading ? (
+          <Text style={styles.locEmptyInlineText}>Ambil lokasi GPS untuk melihat alamat.</Text>
+        ) : null}
+
+        {hasLocation && !reverseAddress && !isGeocodingLoading ? (
+          <View style={styles.locErrorBox}>
+            <Ionicons name="wifi-outline" size={15} color={COLORS.textMuted} />
+            <Text style={[styles.locErrorText, { color: COLORS.textSecondary }]}>
+              Alamat tidak dapat ditemukan. Pastikan koneksi internet aktif.
+            </Text>
+          </View>
+        ) : null}
+
+        {reverseAddress ? (
+          <View style={styles.locAddressBox}>
+            {reverseAddress.name && reverseAddress.name !== reverseAddress.street ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="business-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.name}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.street ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="trail-sign-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.street}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.district ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="grid-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.district}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.city ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="storefront-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.city}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.region ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="map-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>{reverseAddress.region}</Text>
+              </View>
+            ) : null}
+            {reverseAddress.postalCode ? (
+              <View style={styles.locAddressRow}>
+                <Ionicons name="mail-outline" size={14} color={COLORS.textMuted} />
+                <Text style={styles.locAddressValue}>Kode Pos: {reverseAddress.postalCode}</Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      {/* ── TASK 03B: GEOFENCING ──────────────────────── */}
+      <View style={styles.locSectionCard}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: COLORS.amberLight }]}>
+            <Ionicons name="radio-button-on" size={18} color={COLORS.amber} />
+          </View>
+          <Text style={styles.locSectionTitle}>Area Studi (Geofencing)</Text>
+        </View>
+
+        <Text style={styles.locGeofenceDesc}>
+          Tambahkan area kampus atau lokasi belajar. Aplikasi akan mendeteksi ketika kamu memasuki atau meninggalkan area tersebut.
+        </Text>
+
+        {geofences.length === 0 ? (
+          <View style={styles.locEmptyState}>
+            <Ionicons name="radio-button-off-outline" size={28} color={COLORS.textMuted} />
+            <Text style={styles.locEmptyText}>Belum ada area yang ditambahkan.</Text>
+          </View>
+        ) : (
+          geofences.map((fence) => {
+            const status = geofenceStatuses[fence.id];
+            const isInside = status === 'inside';
+            const distText = currentLocation
+              ? `${Math.round(calculateDistance(currentLocation.latitude, currentLocation.longitude, fence.latitude, fence.longitude))} m dari titik pusat`
+              : 'Ambil lokasi untuk melihat jarak';
+            return (
+              <View key={fence.id} style={[styles.locGeofenceItem, isInside && styles.locGeofenceItemActive]}>
+                <View style={styles.locGeofenceItemLeft}>
+                  <View style={[styles.locGeofenceStatusDot, { backgroundColor: isInside ? COLORS.emerald : COLORS.textMuted }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.locGeofenceName}>{fence.name}</Text>
+                    <Text style={styles.locGeofenceInfo}>Radius: {fence.radius} m · {distText}</Text>
+                    <View style={[styles.locGeofenceStatusPill, { backgroundColor: isInside ? COLORS.emeraldLight : COLORS.inputBackground }]}>
+                      <Text style={[styles.locGeofenceStatusText, { color: isInside ? COLORS.emerald : COLORS.textMuted }]}>
+                        {status === 'inside' ? '✓ Di Dalam Area' : status === 'outside' ? '✗ Di Luar Area' : '— Belum Diperiksa'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={() =>
+                    Alert.alert('Hapus Area', `Hapus area "${fence.name}"?`, [
+                      { text: 'Batal', style: 'cancel' },
+                      { text: 'Hapus', style: 'destructive', onPress: () => onDeleteGeofence(fence.id) },
+                    ])
+                  }
+                  style={styles.locGeofenceDeleteBtn}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="trash-outline" size={18} color={COLORS.rose} />
+                </TouchableOpacity>
+              </View>
+            );
+          })
+        )}
+
+        {isAddGeofenceVisible ? (
+          <View style={styles.locAddGeofenceForm}>
+            <Text style={styles.locAddGeofenceFormTitle}>Area Baru</Text>
+            <TextInput
+              style={styles.locGeofenceInput}
+              placeholder="Nama area (cth: Kampus, Perpustakaan)"
+              placeholderTextColor={COLORS.textMuted}
+              value={newGeofenceName}
+              onChangeText={onSetNewGeofenceName}
+              maxLength={50}
+            />
+            <TextInput
+              style={styles.locGeofenceInput}
+              placeholder="Radius (meter, cth: 200)"
+              placeholderTextColor={COLORS.textMuted}
+              value={newGeofenceRadius}
+              onChangeText={onSetNewGeofenceRadius}
+              keyboardType="numeric"
+              maxLength={6}
+            />
+            {!hasLocation ? (
+              <View style={styles.locErrorBox}>
+                <Ionicons name="warning-outline" size={14} color={COLORS.amber} />
+                <Text style={[styles.locErrorText, { color: COLORS.amber }]}>
+                  Ambil lokasi GPS terlebih dahulu. Titik pusat area ditentukan dari posisi kamu saat ini.
+                </Text>
+              </View>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TouchableOpacity style={[styles.locGeofenceSaveBtn, { flex: 1 }]} onPress={onAddGeofence} activeOpacity={0.8}>
+                <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                <Text style={styles.locGeofenceSaveBtnText}>Simpan Area</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.locGeofenceCancelBtn, { flex: 1 }]}
+                onPress={() => { onSetIsAddGeofenceVisible(false); onSetNewGeofenceName(''); onSetNewGeofenceRadius('200'); }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.locGeofenceCancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.locAddGeofenceBtn}
+            onPress={() => onSetIsAddGeofenceVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="add-circle-outline" size={18} color={COLORS.primary} />
+            <Text style={styles.locAddGeofenceBtnText}>Tambah Area Baru (Gunakan Lokasi Saat Ini)</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* ── BATTERY OPTIMIZATION INFO ─────────────────── */}
+      <View style={[styles.locSectionCard, { backgroundColor: COLORS.primaryLight, borderColor: '#C7D2FE' }]}>
+        <View style={styles.locSectionHeader}>
+          <View style={[styles.locSectionIconCircle, { backgroundColor: '#E0E7FF' }]}>
+            <Ionicons name="battery-charging" size={18} color={COLORS.primary} />
+          </View>
+          <Text style={[styles.locSectionTitle, { color: COLORS.primaryDark }]}>Optimasi Baterai</Text>
+        </View>
+        <Text style={styles.locBatteryInfo}>
+          {'• '}<Text style={{ fontWeight: '700' }}>Akurasi Balanced</Text>{' — tidak menguras GPS secara berlebihan.\n'}
+          {'• '}<Text style={{ fontWeight: '700' }}>Update minimal 15 detik atau 20 meter</Text>{' perpindahan.\n'}
+          {'• '}<Text style={{ fontWeight: '700' }}>Foreground only</Text>{' — tracking berhenti ketika tab berpindah.\n'}
+          {'• '}<Text style={{ fontWeight: '700' }}>Subscription dibersihkan otomatis</Text>{' saat meninggalkan halaman ini.'}
+        </Text>
+      </View>
+    </ScrollView>
+  );
+}
 
 // =================================================================
 // 4. MAIN INNER APP COMPONENT (INTEGRASI 3 ANGGOTA)
@@ -1041,6 +1679,60 @@ function StudyMateApp() {
 
   // Navigation Tabs: 'Home' | 'Courses' | 'Materials' | 'Tasks' | 'Schedule'
   const [currentTab, setCurrentTab] = useState('Home');
+
+  // =================================================================
+  // SPRINT 04 – ANGGOTA 2: Authentication State
+  // authScreen: 'login' | 'register'
+  // isAuthenticated: apakah user sudah login via REST API
+  // apiUser: data user dari backend (id, name, email)
+  // =================================================================
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authScreen, setAuthScreen] = useState('login');
+  const [apiUser, setApiUser] = useState(null);
+
+  // =================================================================
+  // WEEK 8 – ANGGOTA 3: Profile Management States
+  // Edit profil, foto avatar, dan penyimpanan per-pengguna
+  // =================================================================
+  const [isEditProfileVisible, setIsEditProfileVisible] = useState(false);
+  const [editProfilePhotoUri, setEditProfilePhotoUri] = useState(null);
+  const [editProfilePhotoPreview, setEditProfilePhotoPreview] = useState(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileAvatarUri, setProfileAvatarUri] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  // Auth form fields
+  const [authName, setAuthName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+
+  // Sprint 04 – Anggota 3: Protected API test state
+  const [apiTestResult, setApiTestResult] = useState(null);
+  const [isApiTesting, setIsApiTesting] = useState(false);
+
+  // =================================================================
+  // WEEK 6 – ANGGOTA 3: Offline Handling & Network Status State
+  // =================================================================
+  const [isOffline, setIsOffline] = useState(false);
+  const [isCheckingConnection, setIsCheckingConnection] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState(null);
+
+  // =================================================================
+  // WEEK 6 – ANGGOTA 2: Feature-Level UI States (Loading, Error, Retry)
+  // =================================================================
+  const [coursesLoading, setCoursesLoading] = useState(false);
+  const [coursesError, setCoursesError] = useState(null);
+
+  const [materialsLoading, setMaterialsLoading] = useState(false);
+  const [materialsError, setMaterialsError] = useState(null);
+
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const [tasksError, setTasksError] = useState(null);
+  const [isSavingTask, setIsSavingTask] = useState(false);
 
   // Core Data States
   const [courses, setCourses] = useState([]);
@@ -1399,6 +2091,104 @@ function StudyMateApp() {
       console.error('[Week 8] Error loading data:', error.message);
     } finally {
       setIsLoading(false);
+      setCoursesLoading(false);
+      setMaterialsLoading(false);
+      setTasksLoading(false);
+    }
+  };
+
+  // =================================================================
+  // WEEK 6 – ANGGOTA 2: Feature-Level Refresh & Retry Handlers
+  // =================================================================
+
+  /**
+   * handleRefreshCourses:
+   * WEEK 8 – ANGGOTA 2: Asynchronous API Request with Tri-State & Per-User Cache
+   */
+  const handleRefreshCourses = async () => {
+    setCoursesLoading(true);
+    setCoursesError(null);
+    const uid = apiUser?.id;
+    const userKeys = uid ? getUserStorageKeys(uid) : STORAGE_KEYS;
+
+    try {
+      const result = await requestApi('/courses/index.php', { method: 'GET', requiresAuth: true });
+      if (result.ok && result.data?.courses) {
+        setCourses(result.data.courses);
+        setCoursesError(null);
+        await AsyncStorage.setItem(userKeys.COURSES, JSON.stringify(result.data.courses));
+      } else {
+        // Fallback ke cache lokal jika server tidak merespons
+        const stored = await AsyncStorage.getItem(userKeys.COURSES);
+        if (stored) setCourses(JSON.parse(stored));
+        setCoursesError(result.error || 'Gagal memuat mata kuliah dari server.');
+      }
+    } catch (e) {
+      const stored = await AsyncStorage.getItem(userKeys.COURSES);
+      if (stored) setCourses(JSON.parse(stored));
+      setCoursesError('Gagal memuat mata kuliah: ' + e.message);
+    } finally {
+      setCoursesLoading(false);
+    }
+  };
+
+  /**
+   * handleRefreshMaterials:
+   * WEEK 8 – ANGGOTA 2: Asynchronous API Request with Tri-State & Per-User Cache
+   */
+  const handleRefreshMaterials = async () => {
+    setMaterialsLoading(true);
+    setMaterialsError(null);
+    const uid = apiUser?.id;
+    const userKeys = uid ? getUserStorageKeys(uid) : STORAGE_KEYS;
+
+    try {
+      const result = await requestApi('/materials/index.php', { method: 'GET', requiresAuth: true });
+      if (result.ok && result.data?.materials) {
+        setMaterials(result.data.materials);
+        setMaterialsError(null);
+        await AsyncStorage.setItem(userKeys.MATERIALS, JSON.stringify(result.data.materials));
+      } else {
+        const stored = await AsyncStorage.getItem(userKeys.MATERIALS);
+        if (stored) setMaterials(JSON.parse(stored));
+        setMaterialsError(result.error || 'Gagal memuat materi dari server.');
+      }
+    } catch (e) {
+      const stored = await AsyncStorage.getItem(userKeys.MATERIALS);
+      if (stored) setMaterials(JSON.parse(stored));
+      setMaterialsError('Gagal memuat katalog materi: ' + e.message);
+    } finally {
+      setMaterialsLoading(false);
+    }
+  };
+
+  /**
+   * handleRefreshTasks:
+   * WEEK 8 – ANGGOTA 2: Asynchronous API Request for Tasks (Todo List)
+   */
+  const handleRefreshTasks = async () => {
+    setTasksLoading(true);
+    setTasksError(null);
+    const uid = apiUser?.id;
+    const userKeys = uid ? getUserStorageKeys(uid) : STORAGE_KEYS;
+
+    try {
+      const result = await requestApi('/tasks/index.php', { method: 'GET', requiresAuth: true });
+      if (result.ok && result.data?.tasks) {
+        setTasks(result.data.tasks);
+        setTasksError(null);
+        await AsyncStorage.setItem(userKeys.TASKS, JSON.stringify(result.data.tasks));
+      } else {
+        const stored = await AsyncStorage.getItem(userKeys.TASKS);
+        if (stored) setTasks(JSON.parse(stored));
+        setTasksError(result.error || 'Gagal memuat tugas dari server.');
+      }
+    } catch (e) {
+      const stored = await AsyncStorage.getItem(userKeys.TASKS);
+      if (stored) setTasks(JSON.parse(stored));
+      setTasksError('Gagal memuat daftar tugas: ' + e.message);
+    } finally {
+      setTasksLoading(false);
     }
   };
 
@@ -1714,6 +2504,152 @@ function StudyMateApp() {
     // Reset state apapun yang terjadi
     setIsPushTokenRegistered(false);
   };
+
+  /**
+   * handleSendTestNotification:
+   * WEEK 11 – ANGGOTA 2: Mengirim push notification melalui backend
+   * untuk menguji fitur notifikasi end-to-end.
+   */
+  const handleSendTestNotification = async () => {
+    if (!isAuthenticated) return;
+
+    try {
+      const result = await requestApi('/notifications/send.php', {
+        method: 'POST',
+        body: {
+          title: '📚 StudyMate Reminder',
+          body: `Hai ${apiUser?.name || 'Mahasiswa'}! Jangan lupa pelajari materi untuk kuliah besok.`,
+          data: {
+            type: 'study_reminder',
+            destination: 'Materials',
+            timestamp: new Date().toISOString(),
+          },
+        },
+        requiresAuth: true,
+      });
+
+      if (result.ok && result.data?.success) {
+        Alert.alert('Notifikasi Terkirim! ✅', 'Push notification berhasil dikirim melalui Expo Push Service.');
+      } else {
+        Alert.alert('Gagal', result.data?.message || 'Tidak dapat mengirim notifikasi.');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Gagal menghubungi server: ' + error.message);
+    }
+  };
+
+  // =================================================================
+  // WEEK 11 – ANGGOTA 3: Notification Listeners useEffect
+  // Setup listener untuk notifikasi foreground dan response (tap).
+  // Harus unconditional di top-level, tidak di dalam conditional.
+  // =================================================================
+  useEffect(() => {
+    // Listener 1: Notifikasi diterima saat aplikasi di foreground
+    notificationListenerRef.current = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        console.log('[Push] Notifikasi diterima (foreground):', notification.request.content.title);
+        setLastPushNotification(notification);
+
+        // Tambahkan ke in-app notifications list
+        const content = notification.request.content;
+        const newNotif = {
+          id: `push_${Date.now()}`,
+          title: content.title || 'Notifikasi StudyMate',
+          message: content.body || '',
+          time: 'Baru saja',
+          read: false,
+          type: content.data?.type || 'push',
+        };
+        setNotifications((prev) => [newNotif, ...prev]);
+      }
+    );
+
+    // Listener 2: Pengguna mengetuk notifikasi (dari background/terminated)
+    notificationResponseRef.current = Notifications.addNotificationResponseReceivedListener(
+      (response) => {
+        const data = response.notification.request.content.data || {};
+        console.log('[Push] Notifikasi di-tap, data:', JSON.stringify(data));
+
+        // Navigasi berdasarkan tipe notifikasi
+        const destination = data.destination || data.type || '';
+        switch (destination.toLowerCase()) {
+          case 'tasks':
+          case 'task_reminder':
+            setCurrentTab('Tasks');
+            break;
+          case 'materials':
+          case 'material_announcement':
+          case 'study_reminder':
+            setCurrentTab('Materials');
+            break;
+          case 'schedule':
+          case 'schedule_reminder':
+            setCurrentTab('Schedule');
+            break;
+          case 'courses':
+            setCurrentTab('Courses');
+            break;
+          case 'location':
+            setCurrentTab('Location');
+            break;
+          default:
+            setCurrentTab('Home');
+            break;
+        }
+      }
+    );
+
+    // Cek apakah ada notifikasi yang membuka aplikasi (dari terminated state)
+    const handleInitialNotification = async () => {
+      try {
+        const response = typeof Notifications.getLastNotificationResponse === 'function'
+          ? Notifications.getLastNotificationResponse()
+          : await Notifications.getLastNotificationResponseAsync();
+        if (response) {
+          const data = response.notification?.request?.content?.data || {};
+          console.log('[Push] Aplikasi dibuka dari notifikasi (terminated):', JSON.stringify(data));
+          const destination = String(data.destination || data.type || '').toLowerCase();
+          if (destination) {
+            switch (destination) {
+              case 'tasks':
+              case 'task_reminder':
+                setCurrentTab('Tasks');
+                break;
+              case 'materials':
+              case 'material_announcement':
+              case 'study_reminder':
+                setCurrentTab('Materials');
+                break;
+              case 'schedule':
+              case 'schedule_reminder':
+                setCurrentTab('Schedule');
+                break;
+              case 'courses':
+                setCurrentTab('Courses');
+                break;
+              case 'location':
+                setCurrentTab('Location');
+                break;
+              default:
+                break;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[Push] Gagal membaca initial notification response:', err?.message);
+      }
+    };
+    handleInitialNotification();
+
+    return () => {
+      if (notificationListenerRef.current && typeof notificationListenerRef.current.remove === 'function') {
+        notificationListenerRef.current.remove();
+      }
+      if (notificationResponseRef.current && typeof notificationResponseRef.current.remove === 'function') {
+        notificationResponseRef.current.remove();
+      }
+    };
+  }, []);
 
   // =================================================================
   // WEEK 11 – ANGGOTA 1: Auto-register push token setelah login
