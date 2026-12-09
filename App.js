@@ -42,6 +42,22 @@ import MapView, { Marker, Circle } from 'react-native-maps';
 // WEEK 11 – ANGGOTA 3: Notification Handler (Module Level)
 // Harus diatur di luar komponen agar notifikasi foreground dapat
 // ditangani meskipun aplikasi sedang di latar depan.
+<<<<<<< HEAD
+=======
+// =================================================================
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+// =================================================================
+// 1. DESIGN SYSTEM: COLOR PALETTE & TOKENS (STUDYMATE IDENTITY)
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
 // =================================================================
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -149,6 +165,7 @@ const STORAGE_KEYS = {
   USER_PROFILE: '@studymate_profile_v2',
   THEME_MODE: '@studymate_theme_mode_v1', // WEEK 12: Global Theme Persistence
 };
+
 
 // =================================================================
 // WEEK 8 – ANGGOTA 1: User-Namespaced Storage Keys
@@ -593,6 +610,7 @@ const triggerShakeFeedback = async () => {
 // WEEK 6 – ANGGOTA 1: REUSABLE API ERROR HANDLER & CLIENT
 // Menangani: HTTP 2xx, 4xx, 5xx, Network Error, Timeout, Invalid JSON
 // =================================================================
+<<<<<<< HEAD
 
 /**
  * getFriendlyErrorMessage:
@@ -2015,6 +2033,8 @@ function LocationScreen({
 // =================================================================
 // 4. MAIN INNER APP COMPONENT (INTEGRASI 3 ANGGOTA)
 // =================================================================
+=======
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
 function StudyMateApp() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -2075,16 +2095,276 @@ function StudyMateApp() {
   // Navigation Tabs: 'Home' | 'Courses' | 'Materials' | 'Tasks' | 'Schedule'
   const [currentTab, setCurrentTab] = useState('Home');
 
+<<<<<<< HEAD
   // =================================================================
   // SPRINT 04 – ANGGOTA 2: Authentication UI State (Local)
   // authScreen: 'login' | 'register'
   // =================================================================
   const [authScreen, setAuthScreen] = useState('login');
+=======
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
 
   // =================================================================
-  // WEEK 8 – ANGGOTA 3: Profile Management States
-  // Edit profil, foto avatar, dan penyimpanan per-pengguna
+  // 2. INITIAL SEED DATA (MAHASISWA REALISTIS)
   // =================================================================
+  const INITIAL_COURSES = [
+    {
+      id: 'crs_1',
+      code: 'IF3101',
+      name: 'Pemrograman Mobile',
+      lecturer: 'Dr. Ir. Hendra Wijaya, M.Kom',
+      day: 'Senin',
+      time: '08:00 - 10:30',
+      room: 'Lab Komputasi 3',
+      sks: 3,
+      color: '#4F46E5',
+    },
+    {
+      id: 'crs_2',
+      code: 'IF3102',
+      name: 'Basis Data Lanjut',
+      lecturer: 'Prof. Sri Rahayu, Ph.D',
+      day: 'Selasa',
+      time: '10:45 - 13:15',
+      room: 'R. Seminar 204',
+      sks: 3,
+      color: '#0EA5E9',
+    },
+    {
+      id: 'crs_3',
+      code: 'IF3103',
+      name: 'Kecerdasan Buatan (AI)',
+      lecturer: 'Budi Santoso, S.T., M.Sc',
+      day: 'Rabu',
+      time: '13:30 - 16:00',
+      room: 'Gd. Fasilkom 301',
+      sks: 3,
+      color: '#8B5CF6',
+    },
+    {
+      id: 'crs_4',
+      code: 'IF3104',
+      name: 'Rekayasa Perangkat Lunak',
+      lecturer: 'Dewi Lestari, M.T',
+      day: 'Kamis',
+      time: '08:00 - 10:30',
+      room: 'Ruang Teori 102',
+      sks: 3,
+      color: '#10B981',
+    },
+  ];
+
+  const INITIAL_MATERIALS = [
+    {
+      id: 'mat_1',
+      courseId: 'crs_1',
+      courseName: 'Pemrograman Mobile',
+      meetingNumber: 1,
+      meetingTopic: 'Pengenalan React Native & Expo Ecosystem',
+      title: 'Modul 1: React Native Architecture & Setup',
+      fileType: 'PDF',
+      fileName: 'Modul_01_ReactNative_Setup.pdf',
+      fileSize: '4.2 MB',
+      dateAdded: '2026-10-12',
+      isStudied: true,
+      userNotes: 'Catatan penting: Jangan lupa gunakan Bun atau npm yang kompatibel dengan React 19. Expo Go sangat memudahkan live testing via QR Code.',
+      summary: 'Materi ini membahas fundamental arsitektur React Native (JavaScript Thread, Native Bridge, dan Fabric Renderer). Menjelaskan perbedaan pengembangan native vs cross-platform, instalasi CLI, serta keunggulan Expo Go dalam mempercepat prototyping aplikasi mobile tanpa kompilasi native yang berat.',
+      keyPoints: [
+        'React Native menggunakan konsep declarative UI dengan komponen native di iOS & Android.',
+        'Expo Go mengemas dependensi native siap pakai sehingga tidak butuh Xcode/Android Studio saat tahap belajar dasar.',
+        'JSX mengizinkan penulisan sintaks mirip HTML di dalam kode JavaScript murni.',
+        'State & Props adalah fondasi manajemen data komponen dalam React.',
+      ],
+      quiz: [
+        {
+          question: 'Apa fungsi utama Fabric Renderer di arsitektur modern React Native?',
+          options: ['Mengubah file PDF menjadi teks', 'Melakukan render UI secara efisien langsung ke komponen native', 'Mengkompresi gambar kamera', 'Menyimpan database lokal SQLite'],
+          correctIndex: 1,
+          explanation: 'Fabric renderer mengoptimalkan komunikasi antara JavaScript thread dan native view thread sehingga perpindahan UI terasa instan 60 FPS.',
+        },
+        {
+          question: 'Kapan sebaiknya menggunakan Expo Go dibanding Bare React Native?',
+          options: ['Saat membutuhkan custom library C++ native tingkat lanjut', 'Untuk prototyping cepat dan belajar tanpa konfigurasi native yang rumit', 'Ketika tidak memiliki koneksi internet sama sekali', 'Saat membuat aplikasi sistem operasi baru'],
+          correctIndex: 1,
+          explanation: 'Expo Go dirancang agar mahasiswa langsung fokus ke logika aplikasi tanpa pusing konfigurasi Gradle atau CocoaPods.',
+        },
+      ],
+    },
+    {
+      id: 'mat_2',
+      courseId: 'crs_1',
+      courseName: 'Pemrograman Mobile',
+      meetingNumber: 2,
+      meetingTopic: 'Komponen UI, Flexbox & State Management',
+      title: 'Slide Kuliah: Flexbox Responsive & State React',
+      fileType: 'PPT',
+      fileName: 'Pertemuan_2_Flexbox_State.pptx',
+      fileSize: '12.8 MB',
+      dateAdded: '2026-10-19',
+      isStudied: true,
+      userNotes: 'Ingat! default flexDirection di React Native adalah "column", bukan "row" seperti di CSS web standar.',
+      summary: 'Membahas perancangan layout responsif mobile menggunakan Flexbox. Fokus pada properti alignItems, justifyContent, flexWrap, serta pengelolaan State lokal dengan React Hook useState dan useEffect untuk siklus hidup komponen.',
+      keyPoints: [
+        'Default flexDirection pada React Native adalah column (vertikal).',
+        'justifyContent mengatur perataan sepanjang main axis.',
+        'alignItems mengatur perataan tegak lurus terhadap cross axis.',
+        'useState memicu re-render UI setiap kali setter function dipanggil dengan state baru.',
+      ],
+      quiz: [
+        {
+          question: 'Apa nilai default dari flexDirection di React Native?',
+          options: ['row', 'column', 'row-reverse', 'grid'],
+          correctIndex: 1,
+          explanation: 'Berbeda dari CSS web yang default-nya row, React Native secara default berorientasi vertikal (column) sesuai layar smartphone.',
+        },
+      ],
+    },
+    {
+      id: 'mat_3',
+      courseId: 'crs_1',
+      courseName: 'Pemrograman Mobile',
+      meetingNumber: 3,
+      meetingTopic: 'Navigasi Antar Halaman & Async Storage',
+      title: 'Hands-on: React Navigation & Offline Persistence',
+      fileType: 'PDF',
+      fileName: 'Modul_03_AsyncStorage_BottomTabs.pdf',
+      fileSize: '3.5 MB',
+      dateAdded: '2026-10-26',
+      isStudied: false,
+      userNotes: 'Perlu latihan ulang: cara serialisasi JSON.stringify dan JSON.parse saat menyimpan array object ke AsyncStorage.',
+      summary: 'Mempelajari navigasi multi-layar (Stack Navigation, Bottom Tab Navigation) dan teknik penyimpanan offline-first menggunakan AsyncStorage. Mengupas siklus simpan-ambil data user secara asinkron.',
+      keyPoints: [
+        'AsyncStorage hanya dapat menyimpan data dalam format String nilai tunggal (gunakan JSON.stringify).',
+        'Bottom Tab Navigation memberikan akses cepat ke 4-5 menu utama aplikasi seluler.',
+        'Gunakan try-catch block untuk menangani error saat I/O AsyncStorage.',
+      ],
+      quiz: [
+        {
+          question: 'Tipe data apa yang didukung langsung oleh AsyncStorage React Native?',
+          options: ['Array murni', 'String murni', 'Binary Buffer murni', 'Boolean murni'],
+          correctIndex: 1,
+          explanation: 'AsyncStorage berbasis key-value string. Object atau array harus dikonversi via JSON.stringify() terlebih dahulu.',
+        },
+      ],
+    },
+    {
+      id: 'mat_4',
+      courseId: 'crs_2',
+      courseName: 'Basis Data Lanjut',
+      meetingNumber: 1,
+      meetingTopic: 'Query Optimization & Indexing B-Tree',
+      title: 'Slide: Konsep Indexing & Execution Plan',
+      fileType: 'PPT',
+      fileName: 'Pertemuan1_Database_Indexing.pptx',
+      fileSize: '8.4 MB',
+      dateAdded: '2026-10-13',
+      isStudied: true,
+      userNotes: 'Catatan dosen: Indeks mempercepat SELECT namun memperlambat INSERT/UPDATE karena pohon indeks harus direorganisasi.',
+      summary: 'Ringkasan mengenai struktur data B-Tree pada RDBMS (PostgreSQL/MySQL), cara membaca Query Execution Plan (EXPLAIN ANALYZE), dan strategi memilih kolom untuk composite indexing.',
+      keyPoints: [
+        'Clustered Index menentukan urutan fisik penyimpanan data pada disk.',
+        'Non-clustered Index membuat pointer penunjuk ke lokasi data aktual.',
+        'EXPLAIN ANALYZE digunakan untuk melihat estimasi cost vs actual runtime eksekusi query.',
+      ],
+      quiz: [
+        {
+          question: 'Apa dampak penambahan terlalu banyak indeks pada tabel database?',
+          options: ['Operasi SELECT menjadi sangat lambat', 'Operasi INSERT dan UPDATE membutuhkan waktu lebih lama', 'Database kehilangan data secara acak', 'Ukuran disk berkurang 50%'],
+          correctIndex: 1,
+          explanation: 'Setiap operasi penulisan (INSERT/UPDATE/DELETE) mewajibkan database memperbarui semua pohon indeks terkait.',
+        },
+      ],
+    },
+    {
+      id: 'mat_5',
+      courseId: 'crs_3',
+      courseName: 'Kecerdasan Buatan (AI)',
+      meetingNumber: 2,
+      meetingTopic: 'Heuristic Search & Algoritma A*',
+      title: 'Catatan Kuliah: A* Search vs Dijkstra Algorithm',
+      fileType: 'DOC',
+      fileName: 'Catatan_Pribadi_Algoritma_A_Star.txt',
+      fileSize: '145 KB',
+      dateAdded: '2026-10-20',
+      isStudied: false,
+      userNotes: 'Rumus f(n) = g(n) + h(n). g(n) = cost riil dari start ke n, h(n) = estimasi heuristik ke tujuan.',
+      summary: 'Komparasi algoritma pencarian rute terpendek. Algoritma A* menggunakan fungsi evaluasi f(n) = g(n) + h(n) di mana h(n) harus admissible (tidak pernah overestimasi biaya ke target) agar menjamin solusi optimal.',
+      keyPoints: [
+        'Algoritma Dijkstra adalah kasus khusus dari A* di mana nilai heuristik h(n) bernilai 0.',
+        'Heuristik admissible menjamin A* selalu menemukan jalur terpendek pertama kali.',
+        'A* banyak diaplikasikan dalam game development, GPS navigasi, dan robotika pathfinding.',
+      ],
+      quiz: [
+        {
+          question: 'Apa syarat agar fungsi heuristik h(n) disebut Admissible?',
+          options: ['h(n) harus selalu bernilai negatif', 'h(n) tidak boleh melebihi biaya riil sebenarnya ke tujuan', 'h(n) harus sama dengan nol di semua node', 'h(n) harus dihitung dengan machine learning'],
+          correctIndex: 1,
+          explanation: 'Jika h(n) tidak pernah mengestimasi lebih tinggi dari jarak sebenarnya, maka rute terpendek dijamin ditemukan.',
+        },
+      ],
+    },
+  ];
+
+  const INITIAL_TASKS = [
+    {
+      id: 'tsk_1',
+      courseId: 'crs_1',
+      courseName: 'Pemrograman Mobile',
+      title: 'Tugas 1: Bangun UI Aplikasi StudyMate',
+      deadline: '2026-11-06',
+      priority: 'Tinggi',
+      completed: false,
+      description: 'Selesaikan layout dashboard, navigasi tab, dan modularisasi modal AI Assistant.',
+    },
+    {
+      id: 'tsk_2',
+      courseId: 'crs_2',
+      courseName: 'Basis Data Lanjut',
+      title: 'Praktikum SQL: Analisis Indexing EXPLAIN',
+      deadline: '2026-11-08',
+      priority: 'Sedang',
+      completed: true,
+      description: 'Buat laporan perbandingan waktu eksekusi query sebelum dan sesudah dibuatkan B-Tree Index.',
+    },
+    {
+      id: 'tsk_3',
+      courseId: 'crs_3',
+      courseName: 'Kecerdasan Buatan (AI)',
+      title: 'Resume Paper: Large Language Models for Education',
+      deadline: '2026-11-12',
+      priority: 'Rendah',
+      completed: false,
+      description: 'Buat resume 2 halaman tentang penerapan generative AI untuk ringkasan materi otomatis.',
+    },
+  ];
+
+  const INITIAL_NOTIFICATIONS = [
+    {
+      id: 'notif_1',
+      title: 'Jadwal Kuliah Hari Ini!',
+      message: 'Mata Kuliah Pemrograman Mobile (Pertemuan 3) dimulai pukul 08:00 WIB di Lab Komputasi 3.',
+      time: '30 menit yang lalu',
+      read: false,
+      type: 'class',
+    },
+    {
+      id: 'notif_2',
+      title: 'Materi Belum Dibaca ⚠️',
+      message: 'Kamu belum membaca materi "Hands-on: React Navigation & Offline Persistence". Klik untuk pelajari.',
+      time: '2 jam yang lalu',
+      read: false,
+      type: 'material',
+    },
+    {
+      id: 'notif_3',
+      title: 'Deadline Tugas H-4',
+      message: 'Tugas 1: Bangun UI Aplikasi StudyMate tenggat tanggal 06 November 2026.',
+      time: 'Kemarin',
+      read: true,
+      type: 'task',
+    },
+  ];
+
   const [isEditProfileVisible, setIsEditProfileVisible] = useState(false);
   const [editProfilePhotoUri, setEditProfilePhotoUri] = useState(null);
   const [editProfilePhotoPreview, setEditProfilePhotoPreview] = useState(null);
@@ -2195,19 +2475,6 @@ function StudyMateApp() {
   const [newGeofenceName, setNewGeofenceName] = useState('');
   const [newGeofenceRadius, setNewGeofenceRadius] = useState('200');
   const locationSubRef = useRef(null); // ref for location subscription cleanup
-
-  // =================================================================
-  // WEEK 11 – ANGGOTA 1: Push Notification States & Refs
-  // =================================================================
-  const [expoPushToken, setExpoPushToken] = useState(null);
-  const [pushNotifPermStatus, setPushNotifPermStatus] = useState(null); // null | 'granted' | 'denied' | 'undetermined'
-  const [isPushTokenRegistered, setIsPushTokenRegistered] = useState(false);
-  const [pushRegistrationError, setPushRegistrationError] = useState(null);
-  const [lastPushNotification, setLastPushNotification] = useState(null); // last received notification
-
-  // Refs for notification listeners (must persist across renders)
-  const notificationListenerRef = useRef(null);
-  const notificationResponseRef = useRef(null);
 
   // Settings State (with Week 7 shakeToRefresh default true)
   const [settings, setSettings] = useState({
@@ -2803,6 +3070,7 @@ function StudyMateApp() {
   }, [currentTab, isAuthenticated, apiUser?.id]);
 
   // =================================================================
+<<<<<<< HEAD
   // WEEK 11 – ANGGOTA 1: Push Notification Registration & Listeners
   // =================================================================
 
@@ -3104,6 +3372,8 @@ function StudyMateApp() {
   }, [isAuthenticated, apiUser?.id]);
 
   // =================================================================
+=======
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
   // SPRINT 04 – ANGGOTA 2: AUTH HANDLERS (Register & Login via REST API)
   // =================================================================
 
@@ -3205,17 +3475,13 @@ function StudyMateApp() {
     console.log('[LOGIN] Memulai login untuk:', email);
     console.log('[LOGIN] API_URL:', API_URL);
     setIsAuthLoading(true);
-
-    // WEEK 11 FIX: Deklarasikan result di luar try agar dapat diakses di Step 4
-    let loginResult = null;
-
     try {
       // Step 1: Kirim kredensial ke backend PHP
-      loginResult = await apiPost('/auth/login.php', { email, password });
-      console.log('[LOGIN] Response:', JSON.stringify(loginResult.data).substring(0, 150));
+      const result = await apiPost('/auth/login.php', { email, password });
+      console.log('[LOGIN] Response:', JSON.stringify(result.data).substring(0, 150));
 
-      if (loginResult.ok && loginResult.data.success) {
-        const { access_token, user } = loginResult.data;
+      if (result.ok && result.data.success) {
+        const { access_token, user } = result.data;
 
         // Step 2: Simpan token & data ke SecureStore (wrap terpisah agar error tidak stuck)
         try {
@@ -3232,7 +3498,7 @@ function StudyMateApp() {
         setIsAuthenticated(true);
         // isAuthLoading akan di-false oleh finally sebelum loadAllData
       } else {
-        setAuthError(loginResult.data.message || 'Email atau password salah.');
+        setAuthError(result.data.message || 'Email atau password salah.');
       }
     } catch (e) {
       if (e.name === 'AbortError') {
@@ -3247,13 +3513,13 @@ function StudyMateApp() {
 
     // Step 4: Muat data per-user dari API (Week 8: gunakan userId untuk namespace)
     // Muat avatar dari cache per-user terlebih dahulu
-    if (loginResult?.ok && loginResult?.data?.success) {
-      const userId = loginResult.data.user?.id;
+    if (result?.ok && result?.data?.success) {
+      const userId = result.data.user?.id;
       if (userId) {
         const cachedAvatar = await AsyncStorage.getItem(`@studymate_avatar_${userId}`);
         if (cachedAvatar) setProfileAvatarUri(cachedAvatar);
       }
-      loadAllData(loginResult.data.user?.id).catch((e) => console.warn('[Login] loadAllData error:', e.message));
+      loadAllData(result?.data?.user?.id).catch((e) => console.warn('[Login] loadAllData error:', e.message));
     } else {
       loadAllData().catch((e) => console.warn('[Login] loadAllData error:', e.message));
     }
@@ -3276,13 +3542,6 @@ function StudyMateApp() {
           text: 'Logout',
           style: 'destructive',
           onPress: async () => {
-            // WEEK 11: Nonaktifkan push token di server sebelum token JWT dicabut
-            try {
-              await unregisterPushToken();
-            } catch (e) {
-              console.warn('[Logout] Gagal menonaktifkan push token:', e?.message);
-            }
-
             try {
               // Cabut token di server
               await apiPostAuth('/auth/logout.php');
@@ -3323,6 +3582,7 @@ function StudyMateApp() {
               locationSubRef.current = null;
             }
 
+<<<<<<< HEAD
             // WEEK 11: Reset push notification state on logout (User Isolation)
             setExpoPushToken(null);
             setIsPushTokenRegistered(false);
@@ -3331,6 +3591,11 @@ function StudyMateApp() {
 
             // WEEK 12: Reset Global User & Auth Session (Single Source of Truth)
             clearUserSession();
+=======
+            // Bersihkan seluruh state sesi
+            setApiUser(null);
+            setIsAuthenticated(false);
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
             setAuthScreen('login');
             setAuthEmail('');
             setAuthPassword('');
@@ -3787,6 +4052,7 @@ function StudyMateApp() {
     setAiModalVisible(true);
   };
 
+<<<<<<< HEAD
   // =================================================================
   // WEEK 8 – ANGGOTA 2: ASYNCHRONOUS TODO LIST API HANDLERS (TASKS)
   // 1. GET: Dilakukan di handleRefreshTasks() & loadAllData()
@@ -5093,6 +5359,8 @@ function StudyMateApp() {
     );
   };
 
+=======
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
   // SCREEN 5: JADWAL KULIAH, PENGATURAN & PROFIL (Anggota 2 & 3)
   const renderScheduleProfileScreen = () => (
     <ScrollView
@@ -6007,148 +6275,6 @@ function StudyMateApp() {
   );
 
   // =================================================================
-  // WEEK 10 – ANGGOTA 1: GPS Permission & Location Fetch
-  // =================================================================
-
-  /**
-   * handleRequestLocationPermission:
-   * Meminta izin akses foreground location menggunakan expo-location.
-   * Menangani berbagai status: undetermined, granted, denied, blocked.
-   */
-  const handleRequestLocationPermission = async () => {
-    setIsLocationLoading(true);
-    setLocationError(null);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      setLocationPermStatus(status);
-      if (status === 'granted') {
-        await handleGetCurrentLocation();
-      } else if (status === 'denied') {
-        setLocationError('Izin lokasi ditolak. Buka Pengaturan HP untuk mengaktifkan izin lokasi.');
-      }
-    } catch (e) {
-      setLocationError('Gagal meminta izin lokasi: ' + (e.message || 'Error tidak diketahui'));
-    } finally {
-      setIsLocationLoading(false);
-    }
-  };
-
-  /**
-   * handleGetCurrentLocation:
-   * ANGGOTA 1 – Mengambil koordinat GPS aktual (latitude, longitude, accuracy).
-   * Menggunakan akurasi balanced agar efisien baterai.
-   * Juga menjalankan reverse geocoding dan pemeriksaan geofence.
-   */
-  const handleGetCurrentLocation = async () => {
-    setIsLocationLoading(true);
-    setLocationError(null);
-    try {
-      // Periksa apakah GPS/Location service aktif
-      const isEnabled = await Location.hasServicesEnabledAsync();
-      if (!isEnabled) {
-        setLocationError('GPS tidak aktif. Aktifkan Layanan Lokasi di pengaturan HP.');
-        setIsLocationLoading(false);
-        return;
-      }
-
-      // BATTERY OPTIMIZATION: Gunakan Balanced accuracy, bukan High
-      const loc = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-        timeInterval: 5000,       // min 5 detik antar update
-        distanceInterval: 10,     // min 10 meter perpindahan
-      });
-
-      const coords = {
-        latitude: loc.coords.latitude,
-        longitude: loc.coords.longitude,
-        accuracy: loc.coords.accuracy,
-      };
-      setCurrentLocation(coords);
-
-      // Jalankan reverse geocoding dan geofence check
-      await handleReverseGeocode(coords);
-      checkGeofenceStatuses(coords, geofences);
-    } catch (e) {
-      if (e.code === 'E_LOCATION_SERVICES_DISABLED') {
-        setLocationError('GPS tidak aktif. Aktifkan Layanan Lokasi di pengaturan HP.');
-      } else {
-        setLocationError('Gagal mendapatkan lokasi: ' + (e.message || 'Error tidak diketahui'));
-      }
-    } finally {
-      setIsLocationLoading(false);
-    }
-  };
-
-  /**
-   * handleCheckLocationPermission:
-   * Memeriksa status izin saat ini tanpa meminta ulang.
-   */
-  const handleCheckLocationPermission = async () => {
-    try {
-      const { status } = await Location.getForegroundPermissionsAsync();
-      setLocationPermStatus(status);
-      if (status === 'granted') {
-        await handleGetCurrentLocation();
-      }
-    } catch (e) {
-      setLocationError('Gagal memeriksa izin lokasi.');
-    }
-  };
-
-  // =================================================================
-  // WEEK 10 – ANGGOTA 2: Location Subscription (Watch Position)
-  // Battery Optimization: distanceInterval & timeInterval filter
-  // =================================================================
-
-  /**
-   * handleStartLocationWatch:
-   * Memulai pemantauan lokasi secara periodik (foreground only).
-   * Subscription dibersihkan ketika tab berpindah atau komponen dilepas.
-   * BATTERY: hanya update setiap 15 detik atau 20 meter perpindahan.
-   */
-  const handleStartLocationWatch = async () => {
-    if (locationSubRef.current) return; // Jangan duplikasi subscription
-    try {
-      const { status } = await Location.getForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      const sub = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.Balanced,
-          timeInterval: 15000,     // Update min 15 detik sekali
-          distanceInterval: 20,    // Update min 20 meter perpindahan
-        },
-        (loc) => {
-          const coords = {
-            latitude: loc.coords.latitude,
-            longitude: loc.coords.longitude,
-            accuracy: loc.coords.accuracy,
-          };
-          setCurrentLocation(coords);
-          // Periksa status geofence setiap ada update lokasi
-          setGeofences((prevFences) => {
-            checkGeofenceStatuses(coords, prevFences);
-            return prevFences;
-          });
-        }
-      );
-      locationSubRef.current = sub;
-    } catch (e) {
-      // Subscription gagal — tidak perlu crash aplikasi
-    }
-  };
-
-  /**
-   * handleStopLocationWatch:
-   * Menghentikan subscription lokasi dan membersihkan resource.
-   */
-  const handleStopLocationWatch = () => {
-    if (locationSubRef.current) {
-      locationSubRef.current.remove();
-      locationSubRef.current = null;
-    }
-  };
-
-  // =================================================================
   // WEEK 10 – ANGGOTA 3A: Reverse Geocoding
   // Mengonversi koordinat GPS menjadi informasi alamat
   // =================================================================
@@ -6403,11 +6529,32 @@ function StudyMateApp() {
     );
   }
 
-  // Sprint 04 – Anggota 2: Tampilkan halaman Auth jika belum login via API
-  if (!isAuthenticated) {
-    return renderAuthScreen();
-  }
+  // =================================================================
+  // WEEK 8 – ANGGOTA 3: Modal Edit Profil Mahasiswa
+  // Fitur: Ubah nama, pilih foto dari galeri, preview foto, simpan/batal
+  // =================================================================
+  function EditProfileModal({
+    visible,
+    currentName,
+    currentEmail,
+    currentAvatarUri,
+    currentUniversity,
+    currentMajor,
+    currentSemester,
+    photoPreview,
+    insets,
+    onClose,
+    onPickPhoto,
+    onSave,
+    isSaving,
+  }) {
+    const [name, setName] = useState('');
+    const [university, setUniversity] = useState('');
+    const [major, setMajor] = useState('');
+    const [semester, setSemester] = useState(null);
+    const [showSemesterPicker, setShowSemesterPicker] = useState(false);
 
+<<<<<<< HEAD
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeAreaContainer}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor={COLORS.background} />
@@ -6448,20 +6595,23 @@ function StudyMateApp() {
           />
         )}
       </View>
+=======
+    useEffect(() => {
+      if (visible) {
+        setName(currentName || '');
+        setUniversity(currentUniversity || '');
+        setMajor(currentMajor || '');
+        setSemester(currentSemester || null);
+        setShowSemesterPicker(false);
+      }
+    }, [visible, currentName, currentUniversity, currentMajor, currentSemester]);
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
 
-      {/* Persistent Bottom Navigation with Safe Area Padding */}
-      {renderBottomNav()}
+    const activeAvatar = photoPreview || currentAvatarUri;
 
-      {/* All Sub-Modals */}
-      <MaterialFormModal
-        visible={materialModalVisible}
-        editingMaterial={editingMaterial}
-        courses={courses}
-        insets={insets}
-        onClose={() => setMaterialModalVisible(false)}
-        onSave={handleSaveMaterial}
-      />
+    if (!visible) return null;
 
+<<<<<<< HEAD
       <CourseFormModal
         visible={courseModalVisible}
         editingCourse={editingCourse}
@@ -6859,35 +7009,31 @@ function EditProfileModal({
           <View style={{ marginTop: 24, gap: 12 }}>
             <TouchableOpacity
               style={styles.editProfileMainSubmitBtn}
+=======
+    return (
+      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.editProfileContainer}>
+          {/* Top Header */}
+          <View style={styles.editProfileHeader}>
+            <TouchableOpacity onPress={onClose} style={styles.editProfileHeaderBtn} disabled={isSaving}>
+              <Ionicons name="close" size={24} color={COLORS.textPrimary} />
+            </TouchableOpacity>
+            <Text style={styles.editProfileHeaderTitle}>Edit Profil Mahasiswa</Text>
+            <TouchableOpacity
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
               onPress={() => onSave(name, university, major, semester)}
+              style={styles.editProfileSaveBtn}
               disabled={isSaving}
-              activeOpacity={0.8}
             >
               {isSaving ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <>
-                  <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                  <Text style={styles.editProfileMainSubmitBtnText}>Simpan Perubahan</Text>
-                </>
+                <Text style={styles.editProfileSaveBtnText}>Simpan</Text>
               )}
             </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.editProfileCancelBtn}
-              onPress={onClose}
-              disabled={isSaving}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.editProfileCancelBtnText}>Batalkan</Text>
-            </TouchableOpacity>
           </View>
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
-  );
-}
 
+<<<<<<< HEAD
 // Form Modal Tambah / Edit Materi
 function MaterialFormModal({ visible, editingMaterial, courses, insets, onClose, onSave }) {
   const { themeColors: COLORS, styles } = useStudyMate();
@@ -7684,27 +7830,41 @@ function SmartMaterialScannerModal({ visible, courses, insets, onClose, onSaveMa
                 <TouchableOpacity
                   style={styles.scannerSubmitBtn}
                   onPress={handleSubmitForm}
+=======
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ padding: 20 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Avatar Section */}
+            <View style={styles.editProfileAvatarSection}>
+              <View style={styles.editProfileAvatarWrapper}>
+                {activeAvatar ? (
+                  <Image source={{ uri: activeAvatar }} style={styles.editProfileAvatarImage} />
+                ) : (
+                  <View style={styles.editProfileAvatarPlaceholder}>
+                    <Text style={styles.editProfileAvatarPlaceholderText}>
+                      {(name || 'SM')
+                        .split(' ')
+                        .map((n) => n[0])
+                        .slice(0, 2)
+                        .join('')}
+                    </Text>
+                  </View>
+                )}
+                {/* Badge Camera Overlay */}
+                <TouchableOpacity
+                  style={styles.editProfileAvatarBadge}
+                  onPress={onPickPhoto}
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
                   disabled={isSaving}
                   activeOpacity={0.8}
                 >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                      <Text style={styles.scannerSubmitBtnText}>Simpan ke Materi</Text>
-                    </>
-                  )}
+                  <Ionicons name="camera" size={18} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
-            </ScrollView>
-          </SafeAreaView>
-        )}
-      </View>
-    </Modal>
-  );
-}
 
+<<<<<<< HEAD
 // =================================================================
 // WEEK 7 – ANGGOTA 2: FULL-SCREEN SCANNED PHOTO VIEWER MODAL
 // =================================================================
@@ -7719,45 +7879,263 @@ function PhotoViewerModal({ material, insets, onClose, onDelete }) {
         title: material.title,
         message: `Materi Kuliah StudyMate: ${material.title} (${material.courseName} - Pertemuan ${material.meetingNumber})`,
         url: photoUri,
-      });
-    } catch { }
-  };
+=======
+              <TouchableOpacity
+                style={styles.editProfileChangePhotoBtn}
+                onPress={onPickPhoto}
+                disabled={isSaving}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="image-outline" size={16} color={COLORS.primary} />
+                <Text style={styles.editProfileChangePhotoBtnText}>Ganti Foto dari Galeri</Text>
+              </TouchableOpacity>
+              {photoPreview && (
+                <Text style={styles.editProfilePreviewBadge}>Preview Foto Baru Terpilih ✨</Text>
+              )}
+            </View>
 
-  return (
-    <Modal visible={true} animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: '#090D16' }}>
-        <StatusBar barStyle="light-content" backgroundColor="#090D16" />
+            {/* ── Informasi Pribadi ── */}
+            <Text style={styles.editProfileSectionHeader}>Informasi Pribadi</Text>
 
-        {/* Top Header */}
-        <SafeAreaView edges={['top']} style={styles.photoViewerTopBar}>
-          <TouchableOpacity style={styles.cameraCircleBtn} onPress={onClose} activeOpacity={0.75}>
-            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
+            <View style={styles.editProfileFormGroup}>
+              <Text style={styles.editProfileLabel}>Nama Lengkap Mahasiswa *</Text>
+              <TextInput
+                style={styles.editProfileInput}
+                value={name}
+                onChangeText={setName}
+                placeholder="Masukkan nama lengkap Anda"
+                placeholderTextColor={COLORS.textMuted}
+                editable={!isSaving}
+                maxLength={100}
+              />
+            </View>
 
-          <View style={{ flex: 1, marginHorizontal: 12 }}>
-            <Text style={styles.photoViewerTitle} numberOfLines={1}>
-              {material.title}
-            </Text>
-            <Text style={styles.photoViewerSubtitle} numberOfLines={1}>
-              {material.courseName} • Pertemuan {material.meetingNumber}
-            </Text>
-          </View>
+            <View style={styles.editProfileFormGroup}>
+              <Text style={styles.editProfileLabel}>Email Akun StudyMate</Text>
+              <View style={[styles.editProfileInput, { backgroundColor: '#F1F5F9', flexDirection: 'row', alignItems: 'center' }]}>
+                <Ionicons name="lock-closed" size={16} color={COLORS.textMuted} style={{ marginRight: 8 }} />
+                <Text style={{ color: COLORS.textSecondary, fontSize: 14 }}>{currentEmail || 'Akun Terdaftar'}</Text>
+              </View>
+              <Text style={styles.editProfileHelperText}>
+                Email adalah identitas akun utama dan tidak dapat diubah tanpa verifikasi ulang.
+              </Text>
+            </View>
 
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TouchableOpacity style={styles.cameraCircleBtn} onPress={handleShare} activeOpacity={0.75}>
-              <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
+            {/* ── Informasi Akademik ── */}
+            <Text style={styles.editProfileSectionHeader}>Informasi Akademik</Text>
 
-            <TouchableOpacity
-              style={[styles.cameraCircleBtn, { backgroundColor: COLORS.rose + '33' }]}
-              onPress={() => onDelete(material.id)}
-              activeOpacity={0.75}
-            >
-              <Ionicons name="trash-outline" size={18} color={COLORS.rose} />
-            </TouchableOpacity>
-          </View>
+            <View style={styles.editProfileFormGroup}>
+              <Text style={styles.editProfileLabel}>Nama Universitas</Text>
+              <TextInput
+                style={styles.editProfileInput}
+                value={university}
+                onChangeText={setUniversity}
+                placeholder="Contoh: Universitas Indonesia"
+                placeholderTextColor={COLORS.textMuted}
+                editable={!isSaving}
+                maxLength={150}
+              />
+            </View>
+
+            <View style={styles.editProfileFormGroup}>
+              <Text style={styles.editProfileLabel}>Jurusan / Program Studi</Text>
+              <TextInput
+                style={styles.editProfileInput}
+                value={major}
+                onChangeText={setMajor}
+                placeholder="Contoh: Teknik Informatika"
+                placeholderTextColor={COLORS.textMuted}
+                editable={!isSaving}
+                maxLength={150}
+              />
+            </View>
+
+            <View style={styles.editProfileFormGroup}>
+              <Text style={styles.editProfileLabel}>Semester</Text>
+              <TouchableOpacity
+                style={[
+                  styles.editProfileInput,
+                  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+                ]}
+                onPress={() => !isSaving && setShowSemesterPicker(!showSemesterPicker)}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={{
+                    fontSize: 14,
+                    color: semester ? COLORS.textPrimary : COLORS.textMuted,
+                  }}
+                >
+                  {semester ? `Semester ${semester}` : 'Pilih semester Anda'}
+                </Text>
+                <Ionicons
+                  name={showSemesterPicker ? 'chevron-up' : 'chevron-down'}
+                  size={18}
+                  color={COLORS.textMuted}
+                />
+              </TouchableOpacity>
+              {showSemesterPicker && (
+                <View
+                  style={{
+                    borderWidth: 1,
+                    borderColor: COLORS.cardBorder,
+                    borderRadius: 10,
+                    marginTop: 6,
+                    backgroundColor: COLORS.card,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <ScrollView style={{ maxHeight: 200 }} nestedScrollEnabled>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((s) => (
+                      <TouchableOpacity
+                        key={s}
+                        style={{
+                          paddingVertical: 11,
+                          paddingHorizontal: 16,
+                          backgroundColor: semester === s ? COLORS.primaryLight : 'transparent',
+                          borderBottomWidth: s < 14 ? 1 : 0,
+                          borderBottomColor: '#F1F5F9',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                        }}
+                        onPress={() => {
+                          setSemester(s);
+                          setShowSemesterPicker(false);
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 14,
+                            color: semester === s ? COLORS.primary : COLORS.textPrimary,
+                            fontWeight: semester === s ? '700' : '400',
+                          }}
+                        >
+                          Semester {s}
+                        </Text>
+                        {semester === s && (
+                          <Ionicons name="checkmark-circle" size={18} color={COLORS.primary} />
+                        )}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+            </View>
+
+            {/* Action Buttons */}
+            <View style={{ marginTop: 24, gap: 12 }}>
+              <TouchableOpacity
+                style={styles.editProfileMainSubmitBtn}
+                onPress={() => onSave(name, university, major, semester)}
+                disabled={isSaving}
+                activeOpacity={0.8}
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                    <Text style={styles.editProfileMainSubmitBtnText}>Simpan Perubahan</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.editProfileCancelBtn}
+                onPress={onClose}
+                disabled={isSaving}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.editProfileCancelBtnText}>Batalkan</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
         </SafeAreaView>
+      </Modal>
+    );
+  }
 
+  // Form Modal Tambah / Edit Materi
+  function MaterialFormModal({ visible, editingMaterial, courses, insets, onClose, onSave }) {
+    const [title, setTitle] = useState('');
+    const [courseId, setCourseId] = useState(courses[0]?.id || '');
+    const [meetingNumber, setMeetingNumber] = useState('1');
+    const [meetingTopic, setMeetingTopic] = useState('');
+    const [fileType, setFileType] = useState('PDF');
+    const [fileName, setFileName] = useState('');
+    const [fileSize, setFileSize] = useState('3.8 MB');
+
+    useEffect(() => {
+      if (editingMaterial) {
+        setTitle(editingMaterial.title);
+        setCourseId(editingMaterial.courseId);
+        setMeetingNumber(String(editingMaterial.meetingNumber || 1));
+        setMeetingTopic(editingMaterial.meetingTopic || '');
+        setFileType(editingMaterial.fileType || 'PDF');
+        setFileName(editingMaterial.fileName || '');
+        setFileSize(editingMaterial.fileSize || '3.5 MB');
+      } else {
+        setTitle('');
+        setCourseId(courses[0]?.id || '');
+        setMeetingNumber('1');
+        setMeetingTopic('');
+        setFileType('PDF');
+        setFileName('');
+        setFileSize('3.2 MB');
+      }
+    }, [editingMaterial, visible, courses]);
+
+    const handlePickDocument = async () => {
+      try {
+        const res = await DocumentPicker.getDocumentAsync({
+          type: [
+            'application/pdf',
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          ],
+        });
+        if (!res.canceled && res.assets && res.assets.length > 0) {
+          setFileName(res.assets[0].name);
+          setFileSize('4.5 MB');
+          if (!title) setTitle(res.assets[0].name.replace(/\.[^/.]+$/, ''));
+        }
+      } catch (e) {
+        setFileName('Materi_Kuliah_Pertemuan.pdf');
+      }
+    };
+
+    const handleSave = () => {
+      if (!title.trim()) {
+        Alert.alert('Perhatian', 'Harap isi judul materi perkuliahan.');
+        return;
+      }
+      onSave({
+        title: title.trim(),
+        courseId,
+        meetingNumber: parseInt(meetingNumber, 10) || 1,
+        meetingTopic: meetingTopic.trim() || `Topik Pertemuan ${meetingNumber}`,
+        fileType,
+        fileName: fileName.trim() || `${title.replace(/\s+/g, '_')}.${fileType.toLowerCase()}`,
+        fileSize,
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
+      });
+    };
+
+    return (
+      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.modalSafeArea}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalHeaderTitle}>
+              {editingMaterial ? 'Edit Materi Kuliah' : 'Upload Materi Baru'}
+            </Text>
+            <TouchableOpacity onPress={onClose} style={styles.modalCloseButton}>
+              <Ionicons name="close" size={24} color={COLORS.textPrimary} />
+            </TouchableOpacity>
+          </View>
+
+<<<<<<< HEAD
         {/* Image Full Center */}
         <View style={styles.photoViewerImageWrapper}>
           <Image
@@ -7766,35 +8144,416 @@ function PhotoViewerModal({ material, insets, onClose, onDelete }) {
             resizeMode="contain"
           />
         </View>
+=======
+          <ScrollView
+            style={styles.modalScrollBody}
+            contentContainerStyle={{ paddingBottom: 40 + (insets?.bottom || 16) }}
+            showsVerticalScrollIndicator={false}
+          >
+            <TouchableOpacity style={styles.filePickerButton} onPress={handlePickDocument} activeOpacity={0.8}>
+              <Ionicons name="cloud-upload" size={28} color={COLORS.primary} />
+              <Text style={styles.filePickerButtonTitle}>
+                {fileName ? fileName : 'Pilih Berkas PDF / PPT dari HP'}
+              </Text>
+              <Text style={styles.filePickerButtonSub}>
+                Mendukung format PDF, PPT, PPTX, dan Dokumen
+              </Text>
+            </TouchableOpacity>
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
 
-        {/* Bottom Info Bar */}
-        <SafeAreaView edges={['bottom']} style={styles.photoViewerBottomBar}>
-          <View style={styles.photoViewerBottomMetaRow}>
-            <Ionicons name="document-text-outline" size={16} color={COLORS.accent} />
-            <Text style={styles.photoViewerBottomTopic} numberOfLines={2}>
-              {material.meetingTopic || 'Hasil Scan Papan Tulis / Slide'}
-            </Text>
-          </View>
-          {material.userNotes ? (
-            <Text style={styles.photoViewerNotesText} numberOfLines={3}>
-              📝 Catatan: {material.userNotes}
-            </Text>
-          ) : null}
-          <View style={styles.photoViewerStorageBadge}>
-            <Ionicons name="save-outline" size={13} color="#94A3B8" />
-            <Text style={styles.photoViewerStorageText}>
-              Tersimpan Permanen di Memori HP (Offline Ready)
-            </Text>
-          </View>
+            <Text style={styles.formLabel}>Judul Materi</Text>
+            <TextInput
+              style={styles.formInput}
+              placeholder="Contoh: Modul 3 - React Navigation"
+              placeholderTextColor={COLORS.textMuted}
+              value={title}
+              onChangeText={setTitle}
+            />
+
+            <Text style={styles.formLabel}>Mata Kuliah</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {courses.map((c) => (
+                <TouchableOpacity
+                  key={c.id}
+                  style={[
+                    styles.formCourseOption,
+                    courseId === c.id && styles.formCourseOptionActive,
+                    courseId === c.id && { borderColor: c.color },
+                  ]}
+                  onPress={() => setCourseId(c.id)}
+                >
+                  <Text
+                    style={[
+                      styles.formCourseOptionText,
+                      courseId === c.id && { color: c.color, fontWeight: '700' },
+                    ]}
+                  >
+                    {c.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.formLabel}>Pertemuan Ke-</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="1 - 16"
+                  placeholderTextColor={COLORS.textMuted}
+                  keyboardType="numeric"
+                  value={meetingNumber}
+                  onChangeText={setMeetingNumber}
+                />
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={styles.formLabel}>Format Berkas</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {['PDF', 'PPT', 'DOC'].map((type) => (
+                    <TouchableOpacity
+                      key={type}
+                      style={[
+                        styles.fileTypeChoice,
+                        fileType === type && styles.fileTypeChoiceActive,
+                      ]}
+                      onPress={() => setFileType(type)}
+                    >
+                      <Text
+                        style={[
+                          styles.fileTypeChoiceText,
+                          fileType === type && styles.fileTypeChoiceTextActive,
+                        ]}
+                      >
+                        {type}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </View>
+
+            <Text style={styles.formLabel}>Topik Pertemuan</Text>
+            <TextInput
+              style={styles.formInput}
+              placeholder="Contoh: Komponen UI & Layouting Flexbox"
+              placeholderTextColor={COLORS.textMuted}
+              value={meetingTopic}
+              onChangeText={setMeetingTopic}
+            />
+
+            <TouchableOpacity style={styles.formSubmitButton} onPress={handleSave} activeOpacity={0.8}>
+              <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+              <Text style={styles.formSubmitButtonText}>Simpan Materi</Text>
+            </TouchableOpacity>
+          </ScrollView>
         </SafeAreaView>
-      </View>
-    </Modal>
-  );
+      </Modal>
+    );
+  }
+
+  // Form Modal Tambah / Edit Tugas
+  function TaskFormModal({ visible, editingTask, courses, insets, onClose, onSave }) {
+    const [title, setTitle] = useState('');
+    const [courseId, setCourseId] = useState(courses[0]?.id || '');
+    const [deadline, setDeadline] = useState('2026-11-10');
+    const [priority, setPriority] = useState('Sedang');
+    const [description, setDescription] = useState('');
+
+    useEffect(() => {
+      if (editingTask) {
+        setTitle(editingTask.title);
+        setCourseId(editingTask.courseId);
+        setDeadline(editingTask.deadline);
+        setPriority(editingTask.priority);
+        setDescription(editingTask.description || '');
+      } else {
+        setTitle('');
+        setCourseId(courses[0]?.id || '');
+        setDeadline('2026-11-10');
+        setPriority('Sedang');
+        setDescription('');
+      }
+    }, [editingTask, visible, courses]);
+
+    const handleSave = () => {
+      if (!title.trim()) {
+        Alert.alert('Perhatian', 'Harap isi judul tugas.');
+        return;
+      }
+      onSave({
+        title: title.trim(),
+        courseId,
+        deadline,
+        priority,
+        description: description.trim(),
+      });
+    };
+
+    return (
+      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.modalSafeArea}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalHeaderTitle}>
+              {editingTask ? 'Edit Tugas' : 'Tambah Tugas Baru'}
+            </Text>
+            <TouchableOpacity onPress={onClose} style={styles.modalCloseButton}>
+              <Ionicons name="close" size={24} color={COLORS.textPrimary} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView
+            style={styles.modalScrollBody}
+            contentContainerStyle={{ paddingBottom: 40 + (insets?.bottom || 16) }}
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.formLabel}>Judul Tugas</Text>
+            <TextInput
+              style={styles.formInput}
+              placeholder="Contoh: Buat Laporan Praktikum Modul 2"
+              placeholderTextColor={COLORS.textMuted}
+              value={title}
+              onChangeText={setTitle}
+            />
+
+            <Text style={styles.formLabel}>Mata Kuliah</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {courses.map((c) => (
+                <TouchableOpacity
+                  key={c.id}
+                  style={[
+                    styles.formCourseOption,
+                    courseId === c.id && styles.formCourseOptionActive,
+                    courseId === c.id && { borderColor: c.color },
+                  ]}
+                  onPress={() => setCourseId(c.id)}
+                >
+                  <Text
+                    style={[
+                      styles.formCourseOptionText,
+                      courseId === c.id && { color: c.color, fontWeight: '700' },
+                    ]}
+                  >
+                    {c.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <Text style={styles.formLabel}>Tenggat Waktu (Deadline: YYYY-MM-DD)</Text>
+            <TextInput
+              style={styles.formInput}
+              placeholder="2026-11-10"
+              placeholderTextColor={COLORS.textMuted}
+              value={deadline}
+              onChangeText={setDeadline}
+            />
+
+            <Text style={styles.formLabel}>Prioritas</Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+              {['Tinggi', 'Sedang', 'Rendah'].map((p) => (
+                <TouchableOpacity
+                  key={p}
+                  style={[
+                    styles.priorityOptionBtn,
+                    priority === p && styles.priorityOptionBtnActive,
+                  ]}
+                  onPress={() => setPriority(p)}
+                >
+                  <Text
+                    style={[
+                      styles.priorityOptionBtnText,
+                      priority === p && styles.priorityOptionBtnTextActive,
+                    ]}
+                  >
+                    {p}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.formLabel}>Catatan Tambahan / Deskripsi</Text>
+            <TextInput
+              style={[styles.formInput, { height: 90, textAlignVertical: 'top' }]}
+              multiline
+              placeholder="Detail instruksi tugas atau tautan pengumpulan..."
+              placeholderTextColor={COLORS.textMuted}
+              value={description}
+              onChangeText={setDescription}
+            />
+
+            <TouchableOpacity style={styles.formSubmitButton} onPress={handleSave} activeOpacity={0.8}>
+              <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+              <Text style={styles.formSubmitButtonText}>Simpan Tugas</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    );
+  }
+
+  // Form Modal Tambah / Edit Mata Kuliah
+  function CourseFormModal({ visible, editingCourse, insets, onClose, onSave }) {
+    const [name, setName] = useState('');
+    const [code, setCode] = useState('');
+    const [lecturer, setLecturer] = useState('');
+    const [day, setDay] = useState('Senin');
+    const [time, setTime] = useState('08:00 - 10:30');
+    const [room, setRoom] = useState('Lab 1');
+    const [sks, setSks] = useState('3');
+
+    const daysList = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+    useEffect(() => {
+      if (editingCourse) {
+        setName(editingCourse.name);
+        setCode(editingCourse.code);
+        setLecturer(editingCourse.lecturer);
+        setDay(editingCourse.day);
+        setTime(editingCourse.time);
+        setRoom(editingCourse.room);
+        setSks(String(editingCourse.sks || 3));
+      } else {
+        setName('');
+        setCode('');
+        setLecturer('');
+        setDay('Senin');
+        setTime('08:00 - 10:30');
+        setRoom('Lab 1');
+        setSks('3');
+      }
+    }, [editingCourse, visible]);
+
+    const handleSave = () => {
+      if (!name.trim()) {
+        Alert.alert('Perhatian', 'Harap isi nama mata kuliah.');
+        return;
+      }
+      onSave({
+        name: name.trim(),
+        code: code.trim() || 'IF101',
+        lecturer: lecturer.trim() || 'Dosen Pengampu',
+        day,
+        time: time.trim() || '08:00 - 10:30',
+        room: room.trim() || 'Ruang Kuliah',
+        sks: parseInt(sks, 10) || 3,
+      });
+    };
+
+    return (
+      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.modalSafeArea}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalHeaderTitle}>
+              {editingCourse ? 'Edit Mata Kuliah' : 'Tambah Mata Kuliah'}
+            </Text>
+            <TouchableOpacity onPress={onClose} style={styles.modalCloseButton}>
+              <Ionicons name="close" size={24} color={COLORS.textPrimary} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView
+            style={styles.modalScrollBody}
+            contentContainerStyle={{ paddingBottom: 40 + (insets?.bottom || 16) }}
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.formLabel}>Nama Mata Kuliah</Text>
+            <TextInput
+              style={styles.formInput}
+              placeholder="Contoh: Interaksi Manusia dan Komputer"
+              placeholderTextColor={COLORS.textMuted}
+              value={name}
+              onChangeText={setName}
+            />
+
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.formLabel}>Kode Matkul</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="IF3201"
+                  placeholderTextColor={COLORS.textMuted}
+                  value={code}
+                  onChangeText={setCode}
+                />
+              </View>
+              <View style={{ width: 100 }}>
+                <Text style={styles.formLabel}>SKS</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="3"
+                  placeholderTextColor={COLORS.textMuted}
+                  keyboardType="numeric"
+                  value={sks}
+                  onChangeText={setSks}
+                />
+              </View>
+            </View>
+
+            <Text style={styles.formLabel}>Dosen Pengampu</Text>
+            <TextInput
+              style={styles.formInput}
+              placeholder="Nama Dosen dan Gelar"
+              placeholderTextColor={COLORS.textMuted}
+              value={lecturer}
+              onChangeText={setLecturer}
+            />
+
+            <Text style={styles.formLabel}>Hari Kuliah</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {daysList.map((d) => (
+                <TouchableOpacity
+                  key={d}
+                  style={[styles.dayChoiceBtn, day === d && styles.dayChoiceBtnActive]}
+                  onPress={() => setDay(d)}
+                >
+                  <Text style={[styles.dayChoiceBtnText, day === d && styles.dayChoiceBtnTextActive]}>
+                    {d}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.formLabel}>Jam Kuliah</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="08:00 - 10:30"
+                  placeholderTextColor={COLORS.textMuted}
+                  value={time}
+                  onChangeText={setTime}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.formLabel}>Ruangan</Text>
+                <TextInput
+                  style={styles.formInput}
+                  placeholder="Lab 203"
+                  placeholderTextColor={COLORS.textMuted}
+                  value={room}
+                  onChangeText={setRoom}
+                />
+              </View>
+            </View>
+
+            <TouchableOpacity style={styles.formSubmitButton} onPress={handleSave} activeOpacity={0.8}>
+              <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+              <Text style={styles.formSubmitButtonText}>Simpan Mata Kuliah</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    );
+  }
 }
 
+<<<<<<< HEAD
 // =================================================================
 // 12. ROOT EXPORT DENGAN SAFE AREA & GLOBAL STATE PROVIDER
 // =================================================================
+=======
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -10558,5 +11317,10 @@ function createStyles(COLORS) {
       lineHeight: 22,
     },
 
+<<<<<<< HEAD
   });
 }
+=======
+});
+
+>>>>>>> abcc1ebce56d2707254ea519ba110f1b108dfc53
